@@ -327,10 +327,12 @@ Endpoints (all GET unless noted):
                             `draft_bad_setting`, nothing written; answers
                             as GET. Both allowed with no project served.
     POST /api/attempts/draft -- `{"files": [REL], "language"?: "zh"|"en"}`:
-                            a draft of a new attempt's description and
-                            result from at most 5 chosen files (16,
-                            `researchos.semantic.draft`); writes nothing,
-                            takes no project lock while the model runs.
+                            starts a draft of a new attempt's description
+                            and result from at most 5 chosen files (16,
+                            `researchos.semantic.draft`) and answers 202
+                            `{draft: ID, state: "running"}` at once (16.5);
+                            writes nothing, takes no project lock while
+                            the model runs.
                             Each path is resolved inside the project and
                             sent, deduplicated (one file under two
                             spellings is one), as its root-relative POSIX
@@ -346,8 +348,12 @@ Endpoints (all GET unless noted):
                             `draft_file_outside` (403). Also
                             `draft_no_files`, `draft_too_many_files` (400),
                             `draft_too_long` (413: the model's context
-                            overflowed) and `draft_model_failed` (502).
-                            Answers `{fields, dropped, model, cut}`.
+                            overflowed) and `draft_model_failed` (502),
+                            which come from the GET below.
+    GET  /api/attempts/draft/<ID> -- `{state: "running"}`, then the draft
+                            `{state: "done", fields, dropped, model, cut}`
+                            or its refusal; `draft_unknown` (404) for an id
+                            not known for the served project (16.5).
     POST /api/zotero/open-attachment -- `{"item_key", "attachment_key"?}`:
                             「打开 PDF」, only the file the Zotero database
                             names for that item, inside its storage
@@ -2307,12 +2313,17 @@ def _draft_file(project_root: Path, rel: str, typed: str) -> dict[str, Any]:
 
 
 def attempt_draft_payload(project_root: Path, body: dict[str, Any]) -> dict[str, Any]:
-    """`POST /api/attempts/draft` {files: [project-relative path], language?:
-    "zh"|"en"}: each path resolved inside the project and deduplicated as
-    its root-relative POSIX path, each file read as `GET /api/file` reads it
-    (one refusal refuses the whole draft), then `draft_mod.draft_attempt`.
-    Reads only and holds no lock while the model runs; the draft goes back
-    to the form and nowhere else."""
+    """The whole draft for {files: [project-relative path], language?:
+    "zh"|"en"}, waiting for the model: `_draft_inputs`, then `_draft_from`.
+    The page's POST starts it on `DraftJobs` instead (16.5)."""
+    return _draft_from(*_draft_inputs(project_root, body))
+
+
+def _draft_inputs(project_root: Path, body: dict[str, Any]) -> tuple[list[dict[str, Any]], llm_backend.LlmBackend, str | None]:
+    """Each path resolved inside the project and deduplicated as its
+    root-relative POSIX path, each file read as `GET /api/file` reads it
+    (one refusal refuses the whole draft), and the client: everything a
+    draft refuses before the model is asked. Reads only."""
     files = body.get("files")
     if not isinstance(files, list) or not files or not all(isinstance(f, str) and f for f in files):
         raise DraftError("no_files", 400, "request body 'files' must be a non-empty list of paths")
@@ -2340,6 +2351,12 @@ def attempt_draft_payload(project_root: Path, body: dict[str, Any]) -> dict[str,
         client = _llm_client()
     except ValueError as exc:  # the constructor reads RCE_LLM_TIMEOUT as seconds
         raise DraftError("model_failed", 502, f"RCE_LLM_TIMEOUT is not a number of seconds: {exc}") from exc
+    return read, client, language
+
+
+def _draft_from(read: list[dict[str, Any]], client: llm_backend.LlmBackend, language: str | None) -> dict[str, Any]:
+    """`draft_mod.draft_attempt` on the read files; holds no lock while the
+    model runs, and the draft goes back to the form and nowhere else."""
     host = _llm_host(client.base_url)
     if not llm_backend.on_this_mac(host):  # 16.2: never silent (Section 7)
         logger.warning("draft: sending the contents of %d chosen file(s) to %s, which is not this Mac (model %s)",
@@ -2351,6 +2368,62 @@ def attempt_draft_payload(project_root: Path, body: dict[str, Any]) -> dict[str,
     except llm_backend.LlmError as exc:
         raise DraftError("model_failed", 502, settings_mod.without_userinfo(str(exc))) from exc
 
+
+
+class DraftJobs:
+    """The drafts this engine is making or has made (16.5): each asks the
+    model on a thread of its own and the page asks for its outcome by id,
+    so no request stays open past WebKit's 60 seconds. In memory only; an
+    outcome is kept KEEP_SECONDS after the draft ends."""
+
+    KEEP_SECONDS = 600.0
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._jobs: dict[str, dict[str, Any]] = {}
+
+    def start(self, project_root: Path, body: dict[str, Any]) -> dict[str, Any]:
+        """`POST /api/attempts/draft`: refuses at once as before, else starts the draft."""
+        read, client, language = _draft_inputs(project_root, body)
+        draft_id = secrets.token_hex(16)
+        job: dict[str, Any] = {"root": str(project_root.resolve()), "outcome": None, "ended": None}
+        with self._lock:
+            self._drop_old()
+            self._jobs[draft_id] = job
+        threading.Thread(target=self._run, args=(job, read, client, language), name="draft-" + draft_id[:8],
+                         daemon=True).start()
+        return {"draft": draft_id, "state": "running"}
+
+    def _run(self, job: dict[str, Any], read: list[dict[str, Any]], client: llm_backend.LlmBackend,
+             language: str | None) -> None:
+        try:
+            outcome: Any = {"state": "done", **_draft_from(read, client, language)}
+        except DraftError as exc:
+            outcome = exc
+        except Exception as exc:  # never a draft that ends unsaid: the page would ask until the form closed
+            logger.exception("draft failed")
+            outcome = DraftError("model_failed", 502, f"the draft failed: {exc}")
+        with self._lock:
+            job["outcome"], job["ended"] = outcome, time.monotonic()
+
+    def outcome(self, project_root: Path, draft_id: str) -> dict[str, Any]:
+        """`GET /api/attempts/draft/<id>`: running, the draft, or its refusal (raised anew each time)."""
+        with self._lock:
+            self._drop_old()
+            job = self._jobs.get(draft_id)
+            outcome = None if job is None else job["outcome"]
+        if job is None or job["root"] != str(project_root.resolve()):
+            raise DraftError("unknown", 404, f"no draft {draft_id!r} for this project")
+        if outcome is None:
+            return {"state": "running"}
+        if isinstance(outcome, DraftError):
+            raise DraftError(outcome.state[len("draft_"):], outcome.status, str(outcome))
+        return outcome
+
+    def _drop_old(self) -> None:
+        now = time.monotonic()
+        for key in [k for k, j in self._jobs.items() if j["ended"] is not None and now - j["ended"] > self.KEEP_SECONDS]:
+            del self._jobs[key]
 
 # -- /api/projects + POST /api/projects/switch (task V3 phase 1) --------------
 
@@ -3651,6 +3724,8 @@ class RceHTTPServer(ThreadingHTTPServer):
         self._closing = False
         self.agents: agent_manager.AgentManager | None = None
         self.mobile: mobile.Controller | None = None
+        # 16.5: the attempt drafts being made; no thread starts until one is.
+        self.drafts = DraftJobs()
         # 17.3: roots whose agent run ended while another project was served
         # (realpaths); the next switch to one of them scans it once.
         self.__pending_scans: set[str] = set()
@@ -4651,6 +4726,10 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                 if served.project_id is None:
                     raise AgentApiError(agent_manager.AgentError("run_missing"), self._lang())
                 self._send_json(200, self._agent_api(lambda: self.server.agents.detail(served.project_id, run_id)))
+            elif path.startswith("/api/attempts/draft/"):
+                # 16.5: the draft the POST started -- running, made, or refused.
+                self._send_json(200, self.server.drafts.outcome(self._project_root(),
+                                                                path[len("/api/attempts/draft/"):]))
             elif path == "/api/records":
                 # The 「记录」 panel (9.2): read even for a blocked project --
                 # it lists the folder's own files and writes nothing.
@@ -5013,11 +5092,12 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                 # 16: the model 「生成草稿」 uses -- this Mac's setting.
                 self._send_json(200, llm_setting_set_payload(self._read_json_object()))
             elif parsed.path == "/api/attempts/draft":
-                # 16: reads the chosen files and asks the model; writes nothing, and
-                # not inside write_guard: the model may take minutes (16.2).
+                # 16: reads the chosen files and starts the model; writes nothing, and
+                # not inside write_guard: the model may take minutes (16.2), so the page
+                # asks for the outcome (16.5).
                 body = self._read_json_object()
                 self._require_unblocked()
-                self._send_json(200, attempt_draft_payload(self._project_root(), body))
+                self._send_json(202, self.server.drafts.start(self._project_root(), body))
             elif parsed.path == "/api/projects/rename":
                 # 10.4: the registry label only, never the folder.
                 self._send_json(200, rename_payload(self._read_json_object()))

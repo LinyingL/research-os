@@ -6,8 +6,10 @@ import http.server
 import json
 import logging
 import os
+import re
 import socket
 import threading
+import time
 
 import pytest
 
@@ -505,10 +507,13 @@ LM_STUDIO_OVERFLOW = (
 
 class _FakeModel:
     """A tiny OpenAI-compatible server: answers every POST with `status`
-    and `reply`, and keeps each request body it received."""
+    and `reply` once `gate` is open (it is, until a test closes it), and
+    keeps each request body it received."""
 
     def __init__(self):
         self.status, self.reply, self.bodies, self.keys, self.paths = 200, {}, [], [], []
+        self.gate = threading.Event()
+        self.gate.set()
         fake = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -516,6 +521,7 @@ class _FakeModel:
                 fake.paths.append(self.path)
                 fake.bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
                 fake.keys.append(self.headers.get("Authorization"))
+                fake.gate.wait(10)
                 raw = (fake.reply if isinstance(fake.reply, str) else json.dumps(fake.reply)).encode("utf-8")
                 self.send_response(fake.status)
                 self.send_header("Content-Type", "application/json")
@@ -562,7 +568,7 @@ def test_http_root_address_and_lm_studio_misrouted_json_produce_a_draft(live, fa
         "content": "", "reasoning_content": json.dumps(cells)}, "finish_reason": "stop"}]}
     assert _call(base, "POST", "/api/settings/llm", {"base_url": fake_model.base_url.removesuffix("/v1")})[0] == 200
     before = (root / rel).read_bytes()
-    status, body = _call(base, "POST", "/api/attempts/draft", {"files": [rel]})
+    status, body = _draft_call(base, {"files": [rel]})
     assert status == 200 and body["fields"] == cells and body["dropped"] == {}
     assert body["model"] == "prism-ml/bonsai-27b" and fake_model.paths == ["/v1/chat/completions"]
     assert (root / rel).read_bytes() == before
@@ -596,13 +602,37 @@ def _call(base, method, path, body=None, headers=None):
                                                       "Content-Type": "application/json", **(headers or {})}, data)
 
 
+def _asked(base, draft_id):
+    """`GET /api/attempts/draft/<id>` until the draft no longer runs: its last answer."""
+    deadline = time.monotonic() + 30
+    while True:
+        status, body = _call(base, "GET", "/api/attempts/draft/" + draft_id)
+        if status != 200 or body["state"] != "running":
+            return status, body
+        assert time.monotonic() < deadline, "the draft never ended"
+        time.sleep(0.02)
+
+
+def _draft_call(base, body):
+    """A draft as the page asks for it (16.5): the POST refuses at once or starts it, then the GET asks until
+    it ends. (status, body) as the one request used to answer: a made draft without its "state"."""
+    status, started = _call(base, "POST", "/api/attempts/draft", body)
+    if status != 202:
+        return status, started
+    assert started["state"] == "running" and re.fullmatch(r"[0-9a-f]{32}", started["draft"])
+    status, got = _asked(base, started["draft"])
+    if status == 200:
+        assert got.pop("state") == "done"
+    return status, got
+
+
 def test_http_a_good_draft(live, fake_model):
     base, root = live
     (root / "code").mkdir()
     (root / "code" / "run.do").write_text("xtreg y x, fe\n* beta 0.120 se 0.05\n", encoding="utf-8")
     fake_model.answer({"description": _cell("Fixed effects", ["code/run.do"]),
                        "result": _cell("beta = 0.12", ["code/run.do"])})
-    status, body = _call(base, "POST", "/api/attempts/draft", {"files": ["./code/run.do"], "language": "en",
+    status, body = _draft_call(base, {"files": ["./code/run.do"], "language": "en",
                                                                "examples": [{"description": "OLS"}]})
     assert status == 200, body
     assert body == {"fields": {"description": _cell("Fixed effects", ["code/run.do"]),
@@ -620,7 +650,7 @@ def test_http_an_invented_number_is_dropped_without_losing_a_valid_description(l
     (root / "run.do").write_text("xtreg y x, fe\n* beta 0.120\n", encoding="utf-8")
     fake_model.answer({"description": _cell("Fixed effects", ["run.do"]),
                        "result": _cell("beta = 0.48", ["run.do"])})
-    status, body = _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})
+    status, body = _draft_call(base, {"files": ["run.do"]})
     assert status == 200
     assert body["fields"] == {"description": _cell("Fixed effects", ["run.do"]), "result": EMPTY}
     assert body["dropped"] == {"result": "unsupported_number"}
@@ -632,7 +662,7 @@ def test_http_unknown_sources_are_refused_after_the_schema_repair_retry(live, fa
     base, root = live
     (root / "run.py").write_text("# Fixed effects regression.\n", encoding="utf-8")
     fake_model.answer({"description": _cell("Fixed effects", ["other.py"]), "result": EMPTY})
-    status, body = _call(base, "POST", "/api/attempts/draft", {"files": ["run.py"]})
+    status, body = _draft_call(base, {"files": ["run.py"]})
     assert (status, body["state"]) == (502, "draft_model_failed")
     assert len(fake_model.bodies) == 2 and "failed schema validation twice" in body["error"]
 
@@ -641,7 +671,7 @@ def test_http_lm_studios_context_overflow_is_draft_too_long(live, fake_model):
     base, root = live
     (root / "run.do").write_text("xtreg y x, fe", encoding="utf-8")
     fake_model.status, fake_model.reply = 400, LM_STUDIO_OVERFLOW
-    status, body = _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})
+    status, body = _draft_call(base, {"files": ["run.do"]})
     assert (status, body["state"]) == (413, "draft_too_long")
     assert "greater than the context length" in body["error"]
     assert len(fake_model.bodies) == 1  # never retried as "response_format unsupported"
@@ -654,7 +684,7 @@ def test_http_an_unreachable_model_is_draft_model_failed(live, no_llm_env):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     settings.set_llm_settings(base_url=f"http://127.0.0.1:{port}/v1")
-    status, body = _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})
+    status, body = _draft_call(base, {"files": ["run.do"]})
     assert (status, body["state"]) == (502, "draft_model_failed")
 
 
@@ -665,7 +695,7 @@ def test_http_a_model_server_that_breaks_off_is_draft_model_failed(live, no_llm_
     base, root = live
     (root / "run.do").write_text("xtreg y x, fe", encoding="utf-8")
     settings.set_llm_settings(base_url=_misbehaving_server(mode))
-    status, body = _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})
+    status, body = _draft_call(base, {"files": ["run.do"]})
     assert (status, body["state"]) == (502, "draft_model_failed") and "LM Studio" in body["error"]
 
 
@@ -677,9 +707,9 @@ def test_http_the_environment_key_goes_only_to_its_own_address(live, fake_model,
     fake_model.answer({"description": EMPTY, "result": EMPTY})
     monkeypatch.setenv("RCE_LLM_API_KEY", "sk-env-only")
     monkeypatch.setenv("RCE_LLM_BASE_URL", "https://paid.example.invalid/v1")
-    assert _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})[0] == 200
+    assert _draft_call(base, {"files": ["run.do"]})[0] == 200
     monkeypatch.setenv("RCE_LLM_BASE_URL", fake_model.base_url.replace("/v1", "/other/"))  # the same origin
-    assert _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})[0] == 200
+    assert _draft_call(base, {"files": ["run.do"]})[0] == 200
     assert fake_model.keys == [None, "Bearer sk-env-only"]
 
 
@@ -687,7 +717,7 @@ def test_http_each_file_refusal_names_the_file(live, fake_model, monkeypatch):
     base, root = live
     _cloud_only(monkeypatch)
     for typed, state, status in _file_refusals(root):
-        got_status, body = _call(base, "POST", "/api/attempts/draft", {"files": [typed]})
+        got_status, body = _draft_call(base, {"files": [typed]})
         assert (got_status, body["state"], body["file"]) == (status, state, typed), typed
     assert fake_model.bodies == []
 
@@ -699,10 +729,65 @@ def test_http_a_word_document_typed_by_its_whole_path_produces_a_draft(live, fak
     _docx(root / "paper.docx", _p("Non-inferiority tests") + "<w:tbl><w:tr><w:tc>" + _p("2.444%") + "</w:tc></w:tr></w:tbl>")
     fake_model.answer({"description": _cell("Non-inferiority tests", ["paper.docx"]),
                        "result": _cell("2.444%", ["paper.docx"])})
-    status, body = _call(base, "POST", "/api/attempts/draft", {"files": [str(root / "paper.docx")]})
+    status, body = _draft_call(base, {"files": [str(root / "paper.docx")]})
     assert status == 200 and body["dropped"] == {} and body["cut"] == []
     assert body["fields"]["result"] == _cell("2.444%", ["paper.docx"])
     assert "=== file: paper.docx ===\nNon-inferiority tests\n2.444%\n\n" in fake_model.bodies[0]["messages"][1]["content"]
+
+
+def test_http_the_post_answers_at_once_and_the_draft_is_asked_for_by_its_id(live, fake_model):
+    """16.5: the POST answers 202 with the draft's id while the model still works (the app's WebKit window gives
+    a request up after 60 seconds); asking says running, then gives the draft; an unknown id is draft_unknown."""
+    base, root = live
+    (root / "run.do").write_text("xtreg y x, fe\n* beta 0.120\n", encoding="utf-8")
+    cells = {"description": _cell("Fixed effects", ["run.do"]), "result": _cell("beta = 0.12", ["run.do"])}
+    fake_model.answer(cells)
+    fake_model.gate.clear()
+    try:
+        status, started = _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})
+        assert status == 202 and started["state"] == "running" and re.fullmatch(r"[0-9a-f]{32}", started["draft"])
+        assert _call(base, "GET", "/api/attempts/draft/" + started["draft"]) == (200, {"state": "running"})
+    finally:
+        fake_model.gate.set()
+    assert _asked(base, started["draft"]) == (200, {"state": "done", "fields": cells, "dropped": {},
+                                                    "model": "lmstudio/loaded-model", "cut": []})
+    assert _asked(base, started["draft"])[1]["state"] == "done"  # asked again: the same draft
+    status, body = _call(base, "GET", "/api/attempts/draft/" + "0" * 32)
+    assert (status, body["state"]) == (404, "draft_unknown")
+
+
+def _ended(jobs, root, draft_id):
+    deadline = time.monotonic() + 30
+    while (out := jobs.outcome(root, draft_id))["state"] == "running":
+        assert time.monotonic() < deadline, "the draft never ended"
+        time.sleep(0.01)
+    return out
+
+
+def test_a_draft_is_asked_for_by_its_own_project_and_kept_only_a_while(tmp_path, monkeypatch, no_llm_env, caplog):
+    """16.5: another project's page gets draft_unknown; a finished draft is dropped KEEP_SECONDS after it ends;
+    an error nobody foresaw ends the draft as draft_model_failed, logged, never a draft that runs forever."""
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "run.py").write_text("xtreg y x, fe", encoding="utf-8")
+    monkeypatch.setattr(backend.LlmBackend, "complete_json", lambda *a, **k: {"description": EMPTY, "result": EMPTY})
+    jobs = server.DraftJobs()
+    started = jobs.start(tmp_path / "a", {"files": ["run.py"]})
+    assert _ended(jobs, tmp_path / "a", started["draft"])["dropped"] == {"description": "empty", "result": "empty"}
+    with pytest.raises(server.DraftError) as err:
+        jobs.outcome(tmp_path / "b", started["draft"])
+    assert (err.value.state, err.value.status) == ("draft_unknown", 404)
+    monkeypatch.setattr(jobs, "KEEP_SECONDS", -1.0)
+    with pytest.raises(server.DraftError) as err:
+        jobs.outcome(tmp_path / "a", started["draft"])
+    assert err.value.state == "draft_unknown"
+    monkeypatch.setattr(server, "_draft_from", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
+    jobs = server.DraftJobs()
+    started = jobs.start(tmp_path / "b", {"files": ["run.py"]})
+    with pytest.raises(server.DraftError) as err:
+        _ended(jobs, tmp_path / "b", started["draft"])
+    assert (err.value.state, err.value.status) == ("draft_model_failed", 502) and "boom" in str(err.value)
+    assert "draft failed" in caplog.text
 
 
 @pytest.mark.parametrize("path, body", [("/api/attempts/draft", {"files": ["run.do"]}),
@@ -726,7 +811,7 @@ def test_http_the_setting_answers_with_no_project_served(no_llm_env):
         assert status == 200 and body["saved"] == {"base_url": None, "model": "qwen"}
         status, body = _call(base, "POST", "/api/settings/llm", {"base_url": "ftp://x"})
         assert (status, body["state"]) == (400, "draft_bad_setting")
-        status, body = _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})
+        status, body = _draft_call(base, {"files": ["run.do"]})
         assert (status, body["state"]) == (409, "no_project")
     finally:
         httpd.shutdown()
@@ -742,7 +827,7 @@ def test_http_a_blocked_project_refuses_the_draft(tmp_path, fake_model):
     blocked = {"situation": "copy", "answers": ["fork"], "blocked": True}
     httpd, thread, base = _serve(served=server.ServedProject(root, None, blocked=blocked))
     try:
-        status, body = _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})
+        status, body = _draft_call(base, {"files": ["run.do"]})
         assert (status, body["state"]) == (409, "project_blocked")
     finally:
         httpd.shutdown()
