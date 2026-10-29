@@ -499,6 +499,28 @@ def test_reasoning_effort_is_frozen_for_run_and_continuation(scene: Scene):
     assert profiles.reasoning_effort(labels.Agent("claude-code", model)) == "low"
 
 
+def test_phone_run_effort_does_not_change_this_macs_saved_preference(scene: Scene):
+    model = 'claude-sonnet-5-5'
+    scene.write_tasks([{'id': 't1', 'text': 'Check sample', 'owner': 'agent:claude-code:' + model}])
+    profiles.set_agents([{'runner': 'claude-code', 'model': model, 'reasoning_effort': 'max'}])
+    scene.scenario(COMPLETE)
+    started = scene.manager.start(scene.root, scene.pid, 't1', by='m-1', by_name='Lin', lang='zh', reasoning_effort='high')
+    result = scene.wait(started['id'])
+    assert result['state'] == 'done' and result['reasoning_effort'] == 'high'
+    assert profiles.reasoning_effort(labels.Agent('claude-code', model)) == 'max'
+    argv = scene.calls()[0]['argv']
+    assert argv[argv.index('--effort') + 1] == 'high'
+
+
+@pytest.mark.parametrize('effort', [True, 'off', 'unsupported', '--dangerous'])
+def test_phone_invalid_effort_starts_no_program(scene: Scene, effort):
+    scene.write_tasks([{'id': 't1', 'text': 'Check sample', 'owner': 'agent:claude-code:claude-sonnet-5-5'}])
+    with pytest.raises(manager.AgentError) as refusal:
+        scene.manager.start(scene.root, scene.pid, 't1', by='m-1', by_name='Lin', lang='en', reasoning_effort=effort)
+    assert refusal.value.code == 'invalid'
+    assert run_store.list_runs(scene.pid) == []
+
+
 def test_needs_input_then_answer_then_send_back(scene: Scene):
     scene.scenario([init_step(), {"op": "ask", "question": "Which sample?"}, finish_step("Asked")])
     first = scene.wait(scene.start()["id"])

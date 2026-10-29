@@ -671,6 +671,8 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import ssl
+import socket
 import hmac
 import json
 import logging
@@ -695,6 +697,7 @@ from typing import Any, Callable, Iterator
 from researchos import addproject, cloud, db, docx_preview, dta, github, githubpush, inventory, lineage, migration, names, newproject, officialness, outputs, paths, people, workspace
 from researchos import settings as settings_mod
 from researchos import research_records
+from researchos import mobile
 from researchos.agents import labels as agent_labels
 from researchos.agents import manager as agent_manager
 from researchos.agents import profiles as agent_profiles
@@ -3402,6 +3405,15 @@ class RceHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    def close_request(self, request: socket.socket) -> None:
+        super().close_request(request)
+        # A retained makefile() can keep a closed connection's descriptor
+        # alive. The accepted connection belongs to this server and its
+        # request is finished; detach before closing to avoid a later double close.
+        descriptor = request.detach()
+        if descriptor >= 0:
+            socket.close(descriptor)
+
     def __init__(
         self,
         server_address: tuple[str, int],
@@ -3453,6 +3465,7 @@ class RceHTTPServer(ThreadingHTTPServer):
         # must surface as the bind's own `OSError`, not an AttributeError.
         self._closing = False
         self.agents: agent_manager.AgentManager | None = None
+        self.mobile: mobile.Controller | None = None
         # 17.3: roots whose agent run ended while another project was served
         # (realpaths); the next switch to one of them scans it once.
         self.__pending_scans: set[str] = set()
@@ -3462,6 +3475,7 @@ class RceHTTPServer(ThreadingHTTPServer):
         # after the socket is bound (the hook's guard names the engine's own
         # port); no thread starts until a run does. `server_close` stops them.
         self.agents = agent_manager.AgentManager(on_finish=self._agent_finished, engine_port=self.server_address[1])
+        self.mobile = mobile.Controller(self.server_address[1], session)
 
     def get_served(self) -> ServedProject:
         with self.__served_lock:
@@ -3646,6 +3660,9 @@ class RceHTTPServer(ThreadingHTTPServer):
         # this very shutdown). `agents` is None when the bind failed.
         # Idempotent, like the rest.
         self._closing = True
+        if self.mobile is not None:
+            with contextlib.suppress(Exception):
+                self.mobile.stop(disable=False)
         if self.agents is not None:
             self.agents.shutdown()
         # The watcher thread must never outlive its server (it would keep
@@ -3668,10 +3685,11 @@ class RceRequestHandler(BaseHTTPRequestHandler):
         """One locked read per call (RceHTTPServer.get_project_root) -- a
         handler takes its snapshot of the root and works with that; a
         concurrent switch affects the next request, never tears this one."""
-        return self.server.get_project_root()
+        snapshot = getattr(self, '_read_project', None)
+        return snapshot.root if snapshot is not None else self.server.get_project_root()
 
     def _served(self) -> ServedProject:
-        return self.server.get_served()
+        return getattr(self, '_read_project', None) or self.server.get_served()
 
     def _open_conn(self) -> Connection:
         return db.connect(_served_db(self._served()))
@@ -3861,7 +3879,8 @@ class RceRequestHandler(BaseHTTPRequestHandler):
             self._agent_writable(served)
             by, by_name = self._agent_person()
             return self._agent_api(lambda: agents.start(
-                served.root, served.project_id, task, by=by, by_name=by_name, lang=lang))
+                served.root, served.project_id, task, by=by, by_name=by_name, lang=lang,
+                **({'reasoning_effort': body['reasoning_effort']} if 'reasoning_effort' in body else {})))
         run_id, action = parts
         if action == "stop":
             return self._agent_api(lambda: agents.stop(served.project_id, run_id))
@@ -4002,8 +4021,21 @@ class RceRequestHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
+        self._read_project = None
         try:
             self._check_local_origin()
+            if 'project' in query and mobile.project_read(path):
+                snapshot = self.server.get_served()
+                if query['project'][0] not in (str(snapshot.root), snapshot.project_id):
+                    self._send_json(409, {'state': 'workspace_project_changed', 'message': '项目已切换，请重新选择项目。' if self._lang() == 'zh' else 'The project changed; select it again.'})
+                    return
+                self._read_project = snapshot
+            if path == '/api/mobile/status':
+                try:
+                    self._send_json(200, self.server.mobile.status())
+                except mobile.MobileError as exc:
+                    self._send_json(exc.status, {'state': 'mobile_access', 'message': str(exc)})
+                return
             if path == "/boot":  # 18.1: answers with no project too, before anything else is looked at
                 try:
                     self._boot(query)
@@ -4027,6 +4059,8 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                 self._send_text(200, _routemap_js(), "text/javascript; charset=utf-8")
             elif path == "/workspace.js":
                 self._send_text(200, _WORKSPACE_JS_PATH.read_text(encoding="utf-8"), "text/javascript; charset=utf-8")
+            elif path == '/mobile.js':
+                self._send_text(200, Path(__file__).with_name('mobile.js').read_text(encoding='utf-8'), 'text/javascript; charset=utf-8')
             elif path == "/workspace.css":
                 self._send_text(200, _WORKSPACE_CSS_PATH.read_text(encoding="utf-8"), "text/css; charset=utf-8")
             elif path == "/api/outputs/folders":
@@ -4348,6 +4382,7 @@ class RceRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802 (stdlib's own method name)
         parsed = urllib.parse.urlsplit(self.path)
+        self._read_project = None  # Writes retain the existing live project checks under their locks.
         try:
             # Same first-thing origin check as do_GET, before any routing or
             # body parsing -- POST endpoints have side effects (open shells
@@ -4358,7 +4393,21 @@ class RceRequestHandler(BaseHTTPRequestHandler):
             # program on this Mac can send the right Host and no Origin at all.
             self._check_session()
             self._refuse_without_project(parsed.path, _NO_PROJECT_POST)
-            if parsed.path == "/api/open":
+            if parsed.path in {'/api/mobile/start', '/api/mobile/pair', '/api/mobile/stop', '/api/mobile/revoke'}:
+                body = self._read_json_object()
+                try:
+                    if parsed.path.endswith('/start'):
+                        payload = self.server.mobile.start()
+                    elif parsed.path.endswith('/pair'):
+                        payload = self.server.mobile.pairing(body.get('host'))
+                    elif parsed.path.endswith('/revoke'):
+                        payload = self.server.mobile.revoke(body.get('id'))
+                    else:
+                        payload = self.server.mobile.stop()
+                    self._send_json(200, payload)
+                except (mobile.MobileError, OSError, ssl.SSLError) as exc:
+                    self._send_json(getattr(exc, 'status', 409), {'state': 'mobile_access', 'message': str(exc)})
+            elif parsed.path == "/api/open":
                 body = self._read_json_body_with_path()
                 payload = open_payload(self._project_root(), body["path"], bool(body.get("reveal", False)))
                 self._send_json(200, payload)
@@ -4810,10 +4859,12 @@ class RceRequestHandler(BaseHTTPRequestHandler):
 # What answers with no project served (10.1): the page, the registry and the
 # engine's own state, and what changes the served project.
 _NO_PROJECT_GET = frozenset({"/", "/i18n.js", "/canvas.js", "/desk.js", "/node.js", "/team.js", "/routemap.js", "/workspace.js", "/workspace.css",
+                             '/mobile.js', '/api/mobile/status',
                              "/api/projects",
                              "/api/engine", "/api/generation", "/api/me", "/api/me/key", "/api/settings/llm",
                              "/api/agents", "/api/agents/models"})
 _NO_PROJECT_POST = frozenset({
+    '/api/mobile/start', '/api/mobile/pair', '/api/mobile/stop', '/api/mobile/revoke',
     "/api/projects/switch", "/api/projects/locate", "/api/projects/remove", "/api/projects/inspect",
     "/api/projects/add", "/api/projects/create", "/api/projects/rename", "/api/shutdown", "/api/me",
     "/api/me/key", "/api/share/join-preview", "/api/share/join", "/api/settings/language",
@@ -5011,6 +5062,7 @@ def serve(project_root: Path | None, port: int, open_browser: bool = True, serve
     url = f"http://127.0.0.1:{bound_port}"
     print(f"Research OS app: {url}  (Ctrl+C to stop)")
     httpd.watcher.start()
+    httpd.mobile.resume()  # Only an earlier explicit phone-access opt-in starts this listener.
     # 18.1 item 6: the runs an earlier engine left going are recovered now, not when their project's runs
     # are next listed; a thread, so that a big project's after-picture does not hold up the first request.
     threading.Thread(target=_recover_agent_runs, args=(httpd,), name="researchos-agent-recover",

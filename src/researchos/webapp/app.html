@@ -1365,6 +1365,7 @@ body.canvas-mode .notices { margin: 0; padding: 0.75rem 1rem; border-bottom: 1px
       <div id="me-line" class="me-line"></div>
       <div class="side-tools">
         <button id="records-btn" class="shutdown-btn" type="button" title="查看这个项目的人工记录放在哪里" data-i18n-attr="title" data-i18n>记录</button>
+        <button id="mobile-btn" class="shutdown-btn" type="button" data-i18n>手机连接</button>
         <button id="shutdown-btn" class="shutdown-btn" type="button" title="停止本地服务进程" data-i18n-attr="title" data-i18n>停止服务</button>
         <button id="lang-btn" class="shutdown-btn" type="button" lang="en" title="切换界面语言" data-i18n-attr="title" data-i18n-switch>English</button>
       </div>
@@ -1452,6 +1453,7 @@ body.canvas-mode .notices { margin: 0; padding: 0.75rem 1rem; border-bottom: 1px
 <!-- 研究路线, 提议 and 成员 (DESIGN.md 12.3, 12.4, 12.9): window.ROTeam. -->
 <script src="/team.js"></script>
 <script src="/workspace.js"></script>
+<script src="/mobile.js"></script>
 <script>
 "use strict";
 
@@ -5113,6 +5115,7 @@ async function renderRecordsPanel(subject) {
 }
 
 document.getElementById("records-btn").addEventListener("click", () => { if (mayReplacePanel()) openRecordsPanel(); });
+document.getElementById("mobile-btn").addEventListener("click", () => { if (mayReplacePanel()) ROMobile.open(); });
 
 // -- 变量 (9.11 "In the app"; task V5 phase 9) ------------------------------------
 // The cards, the version in use set as a readable document, the history

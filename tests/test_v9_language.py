@@ -662,7 +662,7 @@ def test_13_3_the_switch_sits_beside_records_and_stop_service():
     named in the language it switches to; its title is marked for /i18n.js."""
     html = APP_HTML.read_text(encoding="utf-8")
     tools = html[html.index('<div class="side-tools">'):html.index("</div>", html.index('<div class="side-tools">'))]
-    assert re.findall(r'<button id="([\w-]+)" class="shutdown-btn"', tools) == ["records-btn", "shutdown-btn", "lang-btn"]
+    assert re.findall(r'<button id="([\w-]+)" class="shutdown-btn"', tools) == ["records-btn", "mobile-btn", "shutdown-btn", "lang-btn"]
     assert ('<button id="lang-btn" class="shutdown-btn" type="button" lang="en" title="切换界面语言" '
             'data-i18n-attr="title" data-i18n-switch>English</button>') in tools
 
@@ -1091,7 +1091,7 @@ def test_13_8_the_served_frame_in_english_carries_no_chinese(live, saved, langua
                                            "Data & code", "Proposals", "Members"]
     # 18.3: 研究路线's switch.
     assert _words(after, "subnav-item") == ["Route map", "List"]
-    assert _words(after, "shutdown-btn") == ["Records", "Stop service", "中文"]
+    assert _words(after, "shutdown-btn") == ["Records", "Phone access", "Stop service", "中文"]
     assert _words(after, "page-title") == ["Project home"]
     assert _words(after, "side-eyebrow") == ["Project"] and _words(after, "new-attempt-btn") == ["New attempt"]
     labels = {el["attrs"]["id"]: (el["attrs"].get("aria-label"), el["attrs"].get("title"))
@@ -1123,7 +1123,7 @@ def test_13_8_the_served_frame_in_chinese_is_untouched(live, saved, languages):
     assert _words(after, "side-label") == ["项目首页", "研究路线", "图表与论断", "变量", "文献", "数据与代码", "提议", "成员"]
     assert _words(after, "subnav-item") == ["路线图", "列表"]
     assert _words(after, "brand-sub") == ["研究脉络"] and _words(after, "page-title") == ["项目首页"]
-    assert _words(after, "shutdown-btn") == ["记录", "停止服务", "English"]
+    assert _words(after, "shutdown-btn") == ["记录", "手机连接", "停止服务", "English"]
     assert _words(after, "side-eyebrow") == ["项目"] and _words(after, "new-attempt-btn") == ["新增尝试"]
     assert [el["text"].strip() for el in after if el["attrs"].get("id") in ("welcome-create-btn", "welcome-add-btn", "welcome-join-btn")] == [
         "新建项目…", "添加项目…", "从公盘加入项目…"]

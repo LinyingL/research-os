@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add a personal Android companion: pair with a Mac over a separate HTTPS
+  gateway, create and follow agent tasks, answer questions, and read research
+  records, linked figures, abstracts and variable versions. Phone access is
+  opt-in, with certificate pinning and revocable device credentials.
+- Keep phone reply drafts during refresh, ignore superseded run responses,
+  and prevent refresh from reopening a parent run while its reply is pending.
 - Add optional research context to existing result records, whether written
   by a person or an AI agent: question, method, finding, limits, next step,
   explicit attempt and variable-version links, and file purposes.

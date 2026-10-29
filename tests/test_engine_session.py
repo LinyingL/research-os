@@ -516,6 +516,8 @@ GET_ROUTES: dict[str, tuple[str, str]] = {
     "/team.js": ("page", "/team.js"),
     "/routemap.js": ("page", "/routemap.js"),
     "/workspace.js": ("page", "/workspace.js"),
+    "/mobile.js": ("page", "/mobile.js"),
+    "/api/mobile/status": ("read", "/api/mobile/status"),
     "/workspace.css": ("page", "/workspace.css"),
     "/api/workspace": ("read", "/api/workspace"),
     "/api/outputs/folders": ("read", "/api/outputs/folders"),
