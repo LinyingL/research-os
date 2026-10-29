@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Detect a connected Tailscale client on the Mac and generate remote phone
+  connection codes automatically. Keep LAN pairing under a separate section
+  and refuse to substitute a LAN address when remote access is not ready.
 - Add a personal Android companion: pair with a Mac over a separate HTTPS
   gateway, create and follow agent tasks, answer questions, and read research
   records, linked figures, abstracts and variable versions. Phone access is

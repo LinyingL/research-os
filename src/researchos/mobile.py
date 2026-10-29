@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from researchos import paths
+from researchos import paths, phone_network
 
 DEFAULT_PORT = 7358
 PAIR_SECONDS = 600
@@ -161,11 +161,13 @@ class Controller:
         self.addresses = ['127.0.0.1']
 
     def status(self) -> dict[str, Any]:
+        remote = phone_network.status()
         with self.lock:
             state = self.store.load()
             devices = [{key: device.get(key) for key in ('id', 'name', 'created')} for device in state['devices']]
             return {'running': self.httpd is not None, 'port': self.httpd.server_address[1] if self.httpd else state.get('port', DEFAULT_PORT),
-                    'listen': state.get('listen'), 'devices': devices, 'error': self.error, 'addresses': self.addresses}
+                    'listen': state.get('listen'), 'devices': devices, 'error': self.error, 'addresses': self.addresses,
+                    'remote': remote}
 
     def start(self, listen: str = '0.0.0.0', port: int = DEFAULT_PORT) -> dict[str, Any]:
         try:

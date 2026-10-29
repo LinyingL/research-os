@@ -23,18 +23,32 @@
       if (!status.running) {
         panelBody.append(button(t("开启手机连接"), async () => { if (await act("/api/mobile/start", {})) draw(); }));
       } else {
-        const address = el("input"); address.className = "form-input"; address.type = "text"; address.value = (status.addresses || [])[0] || "";
-        address.placeholder = "192.168.1.10"; address.maxLength = 253;
-        const label = el("label", t("Mac 的连接地址")); label.append(address); panelBody.append(label);
-        panelBody.append(el("p", t("同一 Wi-Fi 使用本机 IP；异地访问填写 Mac 的私网地址。"), "team-help"));
+        const remote = status.remote || {};
+        panelBody.append(el("h3", t("异地连接")), el("p", remote.connected ? t("Mac 已接入 Tailscale，手机可使用移动网络连接。") : t("Mac 尚未连接 Tailscale。")));
+        panelBody.append(el("p", t("手机和 Mac 的 Tailscale 需使用同一账号并保持连接。"), "team-help"));
+        if (!remote.connected) {
+          panelBody.append(el("p", t("在菜单栏打开 Tailscale，完成登录并连接，再刷新状态。"), "team-help"));
+          if (!remote.installed) {
+            const install = el("a", t("安装 Tailscale")); install.href = "https://tailscale.com/docs/install/mac"; install.target = "_blank"; install.rel = "noopener"; panelBody.append(install);
+          }
+        }
+        panelBody.append(button(t("刷新连接状态"), draw));
         const code = el("textarea"); code.className = "form-textarea"; code.rows = 5; code.readOnly = true; code.hidden = true;
         code.setAttribute("aria-label", t("手机连接码"));
         const copy = button(t("复制连接码"), async () => { try { await navigator.clipboard.writeText(code.value); feedback.textContent = t("连接码已复制。"); } catch (error) { code.focus(); code.select(); feedback.textContent = t("请选择连接码后复制。"); } }); copy.hidden = true;
         const expiry = el("p", "", "team-help");
-        panelBody.append(button(t("生成连接码"), async () => {
-          const result = await act("/api/mobile/pair", { host: address.value.trim() });
+        function showCode(result) {
           if (result && live()) { code.value = result.connection_code; code.hidden = copy.hidden = false; expiry.textContent = t("连接码十分钟内有效，只能使用一次。请粘贴到 Android App 中。"); }
-        }), code, copy, expiry);
+        }
+        const generate = button(t("生成异地连接码"), async () => showCode(await act("/api/mobile/pair", { mode: "remote" })));
+        generate.disabled = !remote.connected;
+        panelBody.append(generate, code, copy, expiry);
+        const lan = el("details"), heading = el("summary", t("同一网络连接")); lan.append(heading);
+        const address = el("input"); address.className = "form-input"; address.type = "text"; address.value = (status.addresses || [])[0] || ""; address.maxLength = 253;
+        const label = el("label", t("局域网地址")); label.append(address);
+        lan.append(el("p", t("仅在手机和 Mac 位于同一网络时使用。"), "team-help"), label,
+          button(t("生成局域网连接码"), async () => showCode(await act("/api/mobile/pair", { mode: "lan", host: address.value.trim() }))));
+        panelBody.append(lan);
         panelBody.append(button(t("关闭手机连接"), async () => { if (await act("/api/mobile/stop", {})) draw(); }));
       }
       panelBody.append(el("h3", t("已配对的手机")));

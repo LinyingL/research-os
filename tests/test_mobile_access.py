@@ -15,6 +15,12 @@ from researchos import mobile, project, workspace
 from researchos.webapp import registry, server
 
 
+@pytest.fixture(autouse=True)
+def isolated_tailscale(monkeypatch):
+    monkeypatch.setattr(mobile.phone_network, 'status', lambda **kwargs: {
+        'installed': False, 'connected': False, 'state': 'not_installed', 'address': None})
+
+
 @pytest.fixture
 def phone(tmp_path):
     if not shutil.which('openssl'):
@@ -62,6 +68,30 @@ def _pair(controller):
     status, answer = _call(controller, 'POST', '/pair', {'code': code['code'], 'name': 'Test Android'})
     assert status == 200
     return code, answer
+
+
+@pytest.mark.parametrize('connected', [True, False])
+def test_remote_pairing_uses_live_tailnet_address_without_lan_fallback(phone, monkeypatch, connected):
+    _, engine, controller = phone
+    monkeypatch.setattr(mobile.phone_network, 'status', lambda **kwargs: {
+        'installed': True, 'connected': connected, 'state': 'connected' if connected else 'stopped',
+        'address': '100.80.90.10' if connected else None})
+    connection = http.client.HTTPConnection('127.0.0.1', engine.server_address[1], timeout=5)
+    try:
+        connection.request('POST', '/api/mobile/pair', json.dumps({'mode': 'remote', 'host': '192.168.1.2'}),
+            {'Content-Type': 'application/json', 'X-ResearchOS-Session': 'desktop-session-never-forwarded-to-phone'})
+        response = connection.getresponse()
+        data = json.loads(response.read())
+        if connected:
+            assert response.status == 200
+            encoded = data['connection_code'].rsplit('/', 1)[1]
+            config = json.loads(base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)))
+            assert config['server'] == f'https://100.80.90.10:{controller.status()["port"]}'
+        else:
+            assert response.status == 409
+            assert controller.challenge is None
+    finally:
+        connection.close()
 
 
 def test_project_list_does_not_wait_for_a_stalled_folder(tmp_path, monkeypatch):

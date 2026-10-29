@@ -696,7 +696,7 @@ from typing import Any, Callable, Iterator
 from researchos import addproject, cloud, db, docx_preview, dta, github, githubpush, inventory, lineage, migration, names, newproject, officialness, outputs, paths, people, workspace
 from researchos import settings as settings_mod
 from researchos import research_records
-from researchos import mobile
+from researchos import mobile, phone_network
 from researchos.agents import labels as agent_labels
 from researchos.agents import manager as agent_manager
 from researchos.agents import profiles as agent_profiles
@@ -4439,7 +4439,18 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                     if parsed.path.endswith('/start'):
                         payload = self.server.mobile.start()
                     elif parsed.path.endswith('/pair'):
-                        payload = self.server.mobile.pairing(body.get('host'))
+                        host = body.get('host')
+                        mode = body.get('mode')
+                        if mode == 'remote':
+                            remote = phone_network.status(refresh=True)
+                            if not remote['connected']:
+                                raise mobile.MobileError(settings_mod.say(
+                                    '请先在 Mac 的 Tailscale 中完成登录并连接。',
+                                    'Connect Tailscale on this Mac before creating a remote connection code.', self._lang()))
+                            host = remote['address']
+                        elif mode not in (None, 'lan'):
+                            raise mobile.MobileError('Choose a remote or LAN connection', 400)
+                        payload = self.server.mobile.pairing(host)
                     elif parsed.path.endswith('/revoke'):
                         payload = self.server.mobile.revoke(body.get('id'))
                     else:
