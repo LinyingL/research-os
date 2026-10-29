@@ -2403,15 +2403,15 @@ function renderProjectMenu() {
   }
   projects.forEach((p) => {
     const current = isCurrentEntry(p);
-    const gone = !!(p.missing || !p.available);
+    const gone = !p.checking && !!(p.missing || !p.available);
     // A pre-V5 entry with no index cannot be opened from here (`researchos init`
     // first); an entry with an id and no index is rebuilt on open (9.4).
     const uninitialized = !gone && !p.initialized && !p.id;
     const row = mk("div", "pm-row" + (gone ? " pm-missing" : ""));
     const main = pmItem(p.label, () => chooseProject(p), {
       role: "menuitemradio", mark: current, title: p.path,
-      flag: gone ? t("找不到文件夹") : (uninitialized ? t("未初始化") : ""),
-      disabled: !current && (gone || uninitialized),
+      flag: p.checking ? t("正在检查位置") : (gone ? t("找不到文件夹") : (uninitialized ? t("未初始化") : "")),
+      disabled: !current && (p.checking || gone || uninitialized),
     });
     main.setAttribute("aria-checked", current ? "true" : "false");
     row.appendChild(main);
@@ -2909,7 +2909,7 @@ function renderRemoveStep() {
   select.setAttribute("aria-label", "要移除的项目");
   let chosen = Math.max(0, projects.findIndex((p) => isCurrentEntry(p)));
   projects.forEach((p, i) => {
-    const opt = mk("option", null, p.label + ((p.missing || !p.available) ? "（找不到文件夹）" : ""));
+    const opt = mk("option", null, p.label + (p.checking ? t("（正在检查位置）") : ((p.missing || !p.available) ? "（找不到文件夹）" : "")));
     opt.value = String(i);
     opt.title = p.path;
     opt.selected = i === chosen;

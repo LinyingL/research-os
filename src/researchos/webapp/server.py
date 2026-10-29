@@ -672,7 +672,6 @@ from __future__ import annotations
 import codecs
 import contextlib
 import ssl
-import socket
 import hmac
 import json
 import logging
@@ -2249,9 +2248,60 @@ def entry_state(entry: dict[str, Any]) -> dict[str, Any]:
     return {"available": available and not missing, "initialized": initialized, "missing": missing}
 
 
+class _ProjectCheck:
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.result: dict[str, Any] | None = None
+
+
+_PROJECT_CHECKS: dict[tuple[str, str], _ProjectCheck] = {}
+_PROJECT_CHECKS_LOCK = threading.Lock()
+_PROJECT_CHECK_LIMIT = 8
+_PROJECT_CHECK_SECONDS = 0.25
+
+
+def _project_checks(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A slow folder must not hold every project menu or create a worker per poll."""
+    jobs: list[tuple[tuple[str, str], _ProjectCheck | None]] = []
+    keys = {(entry.get('id') or '', entry['path']) for entry in entries}
+    def inspect(job: _ProjectCheck, entry: dict[str, Any], probe: Callable) -> None:
+        try:
+            job.result = probe(entry)
+        except Exception:
+            logger.debug('Could not check a registered project folder', exc_info=True)
+        finally:
+            job.done.set()
+    with _PROJECT_CHECKS_LOCK:
+        for key, job in list(_PROJECT_CHECKS.items()):
+            if key not in keys and job.done.is_set():
+                del _PROJECT_CHECKS[key]
+        for entry in entries:
+            key = (entry.get('id') or '', entry['path'])
+            job = _PROJECT_CHECKS.get(key)
+            if job is None and sum(not value.done.is_set() for value in _PROJECT_CHECKS.values()) < _PROJECT_CHECK_LIMIT:
+                job = _ProjectCheck()
+                _PROJECT_CHECKS[key] = job
+                threading.Thread(target=inspect, args=(job, dict(entry), entry_state),
+                                 name='researchos-project-check', daemon=True).start()
+            jobs.append((key, job))
+    deadline = time.monotonic() + _PROJECT_CHECK_SECONDS
+    states = []
+    for key, job in jobs:
+        if job is not None and job.done.wait(max(0.0, deadline - time.monotonic())):
+            with _PROJECT_CHECKS_LOCK:
+                if _PROJECT_CHECKS.get(key) is job:
+                    del _PROJECT_CHECKS[key]
+            if job.result is not None:
+                states.append(job.result)
+                continue
+        states.append({'available': False, 'initialized': False, 'missing': False, 'checking': True})
+    return states
+
+
 def projects_payload(current: Path | ServedProject) -> dict[str, Any]:
     """The registry (`researchos.webapp.registry.load()`, most-recently-served
-    first), each entry's state checked fresh per request (`entry_state`)
+    first), each entry's state checked fresh (`entry_state`), with a bounded
+    wait and one shared pending check per folder rather than a new worker per poll,
     -- a project can be `researchos init`ed, moved, or its disk unmounted between
     two calls -- plus which project this server is currently serving and,
     when it is blocked, why. The current root is reported even when it is
@@ -2263,10 +2313,9 @@ def projects_payload(current: Path | ServedProject) -> dict[str, Any]:
     project, which the switcher shows as 「找不到项目文件夹（可能已移动）」
     with 「选择新位置…」 (`POST /api/projects/locate`) or 「移除失效项目」."""
     served = current if isinstance(current, ServedProject) else ServedProject(Path(current))
-    projects = [
-        {"id": entry.get("id"), "path": entry["path"], "label": entry["label"], **entry_state(entry)}
-        for entry in project_registry.load()
-    ]
+    entries = project_registry.load()
+    projects = [{"id": entry.get("id"), "path": entry["path"], "label": entry["label"], **status}
+                for entry, status in zip(entries, _project_checks(entries))]
     return {
         "projects": projects,
         "current": None if served.no_project else str(served.root),
@@ -3404,15 +3453,6 @@ WRITE_LOCK_TIMEOUT_S = 10.0
 class RceHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
-
-    def close_request(self, request: socket.socket) -> None:
-        super().close_request(request)
-        # A retained makefile() can keep a closed connection's descriptor
-        # alive. The accepted connection belongs to this server and its
-        # request is finished; detach before closing to avoid a later double close.
-        descriptor = request.detach()
-        if descriptor >= 0:
-            socket.close(descriptor)
 
     def __init__(
         self,

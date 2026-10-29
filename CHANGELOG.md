@@ -8,6 +8,9 @@
   opt-in, with certificate pinning and revocable device credentials.
 - Keep phone reply drafts during refresh, ignore superseded run responses,
   and prevent refresh from reopening a parent run while its reply is pending.
+- Bound project-folder availability checks and share pending checks between
+  refreshes. A slow folder shows as checking instead of blocking the full
+  project list or accumulating waiting requests.
 - Add optional research context to existing result records, whether written
   by a person or an AI agent: question, method, finding, limits, next step,
   explicit attempt and variable-version links, and file purposes.

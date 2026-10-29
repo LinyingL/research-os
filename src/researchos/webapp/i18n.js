@@ -407,6 +407,8 @@
     "列表里还没有项目": "No projects in the list yet",
     "不在列表里": "Not in the list",
     "找不到文件夹": "Folder not found",
+    "正在检查位置": "Checking location",
+    "（正在检查位置）": " (checking location)",
     "未初始化": "Not initialized",
     "选择新位置…": "Choose a new location…",
     "推送到 GitHub…": "Push to GitHub…",

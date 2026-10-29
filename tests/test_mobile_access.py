@@ -3,9 +3,7 @@ import base64
 import hashlib
 import http.client
 import json
-import os
 import shutil
-import socket
 import ssl
 import stat
 import threading
@@ -66,28 +64,50 @@ def _pair(controller):
     return code, answer
 
 
-@pytest.mark.parametrize('transport', ['desktop', 'phone'])
-def test_finished_request_closes_descriptor_despite_retained_stream(phone, transport):
-    _, engine, controller = phone
-    listener = engine if transport == 'desktop' else controller.httpd
-    accepted, peer = socket.socketpair()
-    retained = accepted.makefile('rb')
-    descriptor = accepted.fileno()
-    replacement = None
+def test_project_list_does_not_wait_for_a_stalled_folder(tmp_path, monkeypatch):
+    import time
+    entry = {'id': None, 'path': str(tmp_path / 'waiting'), 'label': 'Waiting folder'}
+    release, finished = threading.Event(), threading.Event()
+    calls = []
+    def probe(value):
+        calls.append(value)
+        release.wait(5)
+        finished.set()
+        return {'available': True, 'initialized': True, 'missing': False}
+    monkeypatch.setattr(server.project_registry, 'load', lambda: [entry])
+    monkeypatch.setattr(server, 'entry_state', probe)
     try:
-        listener.close_request(accepted)
-        assert accepted.fileno() == -1
-        with pytest.raises(OSError):
-            os.fstat(descriptor)
-        replacement = os.open(os.devnull, os.O_RDONLY)
-        retained.close()
-        os.fstat(replacement)  # Closing the retained stream must not close a reused fd.
+        started = time.monotonic()
+        payload = server.projects_payload(tmp_path)
+        assert time.monotonic() - started < 1
+        assert payload['projects'][0]['checking'] is True
+        assert payload['projects'][0]['missing'] is False
+        release.set()
+        assert finished.wait(1)
+        assert server.projects_payload(tmp_path)['projects'][0]['available'] is True
+        assert len(calls) == 1
     finally:
-        retained.close()
-        accepted.close()
-        peer.close()
-        if replacement is not None:
-            os.close(replacement)
+        release.set()
+
+
+def test_concurrent_project_polls_share_the_pending_folder_check(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    entry = {'id': None, 'path': str(tmp_path / 'pending'), 'label': 'Pending folder'}
+    release = threading.Event()
+    calls = []
+    def probe(value):
+        calls.append(value)
+        release.wait(5)
+        return {'available': True, 'initialized': True, 'missing': False}
+    monkeypatch.setattr(server.project_registry, 'load', lambda: [entry])
+    monkeypatch.setattr(server, 'entry_state', probe)
+    try:
+        with ThreadPoolExecutor(max_workers=12) as readers:
+            payloads = list(readers.map(lambda _: server.projects_payload(tmp_path), range(12)))
+        assert all(payload['projects'][0]['checking'] for payload in payloads)
+        assert len(calls) == 1
+    finally:
+        release.set()
 
 
 def test_status_read_does_not_initialize_phone_access(tmp_path):

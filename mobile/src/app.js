@@ -68,6 +68,7 @@ function renderProjects() {
   begin('选择项目',false);
   root.append(node('p','手机与 Mac 共享当前打开的项目。','muted'));
   state.projects.forEach(project=>{const row=node('section',null,'card');row.append(node('h2',project.label),node('p',project.path,'meta'));
+    if(project.checking)row.append(node('p','正在检查项目位置…','muted'));
     const open=button('打开',async()=>{open.disabled=true;try{await api('/api/projects/switch',{path:project.path,id:project.id});state.project=project;await refresh();}catch(error){fail(error);open.disabled=false;}});open.disabled=project.available===false || project.initialized===false;row.append(open);root.append(row);});
   if(!state.projects.length)root.append(node('p','请先在 Mac 上添加研究项目。','empty'));
 }

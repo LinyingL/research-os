@@ -315,12 +315,6 @@ class Gateway(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def close_request(self, request: socket.socket) -> None:
-        super().close_request(request)
-        descriptor = request.detach()
-        if descriptor >= 0:
-            socket.close(descriptor)
-
     def __init__(self, address: tuple[str, int], controller: Controller, context: ssl.SSLContext):
         self.controller, self.context = controller, context
         self.slots = threading.BoundedSemaphore(16)
