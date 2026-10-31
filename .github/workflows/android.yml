@@ -1,0 +1,41 @@
+name: Android client
+
+on:
+  pull_request:
+    paths: ['mobile/**', 'src/researchos/mobile.py', 'src/researchos/webapp/server.py', 'src/researchos/agents/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - run: pip install -e '.[dev]'
+      - run: npm ci
+        working-directory: mobile
+      - run: npx playwright install --with-deps chromium
+        working-directory: mobile
+      - run: npm test
+        working-directory: mobile
+      - run: npm run sync
+        working-directory: mobile
+      - run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+        working-directory: mobile/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ResearchOS-Android-debug
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk

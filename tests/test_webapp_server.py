@@ -1902,6 +1902,11 @@ def test_serve_starts_even_while_the_graph_is_downloading(tmp_path, monkeypatch)
     class _Stub:
         server_address = ("127.0.0.1", 1)
 
+        class mobile:
+            @staticmethod
+            def resume():
+                pass
+
         class watcher:  # noqa: N801 -- mimics the attribute
             @staticmethod
             def start():
