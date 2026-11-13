@@ -1,0 +1,20 @@
+{
+  "name": "researchos-android",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "sync": "npm run build && cap sync android",
+    "test": "node build.mjs --test && node --test tests/*.test.cjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.0",
+    "@capacitor/core": "8.6.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.0",
+    "esbuild": "0.25.12",
+    "playwright": "1.64.1"
+  }
+}

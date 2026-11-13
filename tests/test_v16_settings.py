@@ -1,6 +1,6 @@
 """Research OS V16, task B4-3 (DESIGN.md 21.7): the 设置 page for this Mac, and 停止服务 naming the agents it ends.
 
-The 设置 page holds the one form of each setting of this Mac -- AI 执行者, 本地模型（辅助填写）, 联网查询, 界面语言 -- with the
+The 设置 page holds the one form of each setting of this Mac -- AI 执行者, 本地模型（辅助填写）, 联网查询, 界面语言, 手机连接 -- with the
 storage and the routes each always had; 项目首页, 文献 and the attempt form keep only a text link 「在设置里修改」 and, where a
 setting is read, say where it stands. 停止服务's question names each agent run still going (task, agent and model) and says
 what stopping does to it, as the engine does it. The engine's routes run over HTTP against fake agents; the page's blocks run
@@ -171,8 +171,8 @@ LANGUAGE_BLOCK = (_app_block("// -- The language switch (DESIGN.md 13.2, 13.3)",
 @needs_node
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_the_settings_page_has_one_section_for_each_setting_of_this_mac_and_needs_no_project(lang):
-    """Opened from the sidebar's foot with no project at all: the title and its subtitle, the four sections in order -- AI
-    执行者, 本地模型（辅助填写）, 联网查询, 界面语言 --, the box workspace.js draws the agents' form in handed over with the
+    """Opened from the sidebar's foot with no project at all: the title and its subtitle, the five sections in order -- AI
+    执行者, 本地模型（辅助填写）, 联网查询, 界面语言, 手机连接 --, the box workspace.js draws the agents' form in handed over with the
     panel's own subject, a line that per-project settings are in the project menu; nothing is asked of any project."""
     w = _w(lang)
     out = _page(lang, SETTINGS_BLOCK, r"""
@@ -190,7 +190,7 @@ out.shown = panelPart("panel").cls.has("hidden") ? "hidden" : "shown";
 """)
     assert out["title"] == [w("设置", "Settings"), w("这台电脑上的设置，所有项目共用", "Settings of this Mac, shared by every project")]
     assert out["sections"] == [["agents", w("AI 执行者", "AI agent")], ["llm", w("本地模型（辅助填写）", "Local model (draft with a model)")],
-                               ["lookup", w("联网查询", "Online lookup")], ["language", w("界面语言", "Interface language")]]
+                               ["lookup", w("联网查询", "Online lookup")], ["language", w("界面语言", "Interface language")], ["phone", w("手机连接", "Phone access")]]
     assert out["mounted"] == [["ws-agent-settings", "settings", True]]
     assert out["last"] == w("每个项目自己的设置：输出目录在项目首页的「全部任务」里，其余在侧栏顶部的项目菜单里。",
                             "Each project’s own settings: output folders are under “All tasks” on Project home, the others in the project menu at the top of the sidebar.")

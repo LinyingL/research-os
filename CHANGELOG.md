@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Adapt the Android companion to the 1.0 research workflow, with attempts,
+  linked tasks, and agent handbacks.
+- Add opt-in, pinned HTTPS phone access and Tailscale remote pairing.
+- Keep project lists responsive while a folder's availability is checked.
+
 ## 1.0.0 — 2026-10-31
 
 First stable release. Research attempts connect tasks, agent handbacks,
