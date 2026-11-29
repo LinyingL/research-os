@@ -1444,3 +1444,54 @@ def test_what_the_real_hook_says_is_read_back_as_the_code_of_the_step(shadowed, 
     done = _run_hook_shell(command, tmp_path, {"tool_name": "Bash", "tool_input": {"command": "git push"}, "cwd": str(shadowed.root)})
     (step,) = _feed(runners.ClaudeStream(), [_hook_blocked(done.stderr.decode("utf-8"))])
     assert step["code"] == "git_state"
+
+
+# -- a result line glued to another writer's text on the same line (17.3, task V18) ---------------------
+
+_CLAUDE_RESULT = json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "ok",
+                             "session_id": "s1", "total_cost_usd": 0.5})
+_CODEX_DONE = json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}})
+
+
+@pytest.mark.parametrize("line", ["chatter" + _CLAUDE_RESULT, _CLAUDE_RESULT + "chatter", "chat{ter" + _CLAUDE_RESULT + "} x"])
+def test_a_result_glued_to_foreign_text_is_still_read(line):
+    stream = runners.ClaudeStream()
+    stream.feed(line)
+    assert stream.result is not None and stream.result["result"] == "ok"
+    assert runners.outcome("claude-code", 0, stream) == ("ok", None)
+
+
+def test_a_codex_event_glued_to_foreign_text_is_still_read():
+    for line in ("chatter" + _CODEX_DONE, _CODEX_DONE + "chatter"):
+        stream = runners.CodexStream()
+        stream.feed(line)
+        assert stream.result is not None
+
+
+def test_braces_without_an_object_are_still_ignored():
+    for line in ('chatter{"type": "result"', "x {not json} y", "{", "chatter}{", "[1, 2]", '"result"'):
+        stream = runners.ClaudeStream()
+        assert stream.feed(line) == [] and stream.result is None
+
+
+def test_a_line_that_parses_is_read_as_before():
+    stream = runners.ClaudeStream()
+    stream.feed(_CLAUDE_RESULT)
+    assert stream.result["total_cost_usd"] == 0.5 and stream.cost_usd == 0.5
+    stream = runners.ClaudeStream()
+    stream.feed("  " + _CLAUDE_RESULT + "  ")
+    assert stream.result is not None
+
+
+def test_a_long_garbage_line_costs_a_bounded_number_of_tries(monkeypatch):
+    tries = []
+    real = json.JSONDecoder.raw_decode
+
+    def counting(self, text, idx=0):
+        tries.append(idx)
+        return real(self, text, idx)
+
+    monkeypatch.setattr(json.JSONDecoder, "raw_decode", counting)
+    stream = runners.ClaudeStream()
+    stream.feed("{x" * 200_000 + _CLAUDE_RESULT)  # the object is beyond the candidates tried: not found, not slow
+    assert stream.result is None and len(tries) <= runners.RECOVER_TRIES + 1  # +1: the whole line, tried first

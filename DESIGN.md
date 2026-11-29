@@ -4022,6 +4022,20 @@ notes and a result, and marks the task done. Decided the same day:
   the pid together with its start time, recorded at launch for the engine
   and the program, so a reused pid is never taken for either.
 
+- **A line glued to another writer's text** (amended, task V18). A descendant
+  that holds the output pipe writes into the same pipe as the program, and a
+  write of the program's line can land between two writes of the descendant's,
+  so the line read is `chatter{"type": "result", ...}` or the object followed
+  by text. A line that does not parse whole is therefore tried again: the
+  first JSON object that reads from one of its first 8 `{` is the program's
+  event (one helper, `_loads`, for every runner); the text around it is
+  dropped, and a line with no such object is ignored as before. A line that
+  parses is read exactly as before, and `events.jsonl` keeps every line as
+  read. This grants a descendant nothing new: it could always write a whole
+  forged line. The limit: a line longer than the pipe's atomic write
+  (`PIPE_BUF`) can be cut in its middle by the other writer, and that cannot
+  be put together again and is not tried.
+
 ### 17.4 What the agent is given
 
 - **The working folder** is the project folder.

@@ -581,15 +581,37 @@ def _text_of(content: object) -> str:
     return ""
 
 
+RECOVER_TRIES = 8  # how many "{" of a line that does not parse are tried as the start of the program's object
+
+
 def _loads(line: str) -> dict | None:
     line = line.strip() if isinstance(line, str) else ""
-    if not line.startswith("{"):
-        return None
-    try:
-        event = json.loads(line)
-    except (ValueError, RecursionError):  # nested too deeply to read is not an event either
-        return None
-    return event if isinstance(event, dict) else None
+    if line.startswith("{"):
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):  # nested too deeply to read is not an event either
+            event = None
+        else:
+            return event if isinstance(event, dict) else None
+    return _embedded(line)
+
+
+def _embedded(line: str) -> dict | None:
+    """A line that does not parse whole may be the program's object with another writer's text of the
+    pipe glued before or after it (17.3, task V18): the first object that reads from one of the first
+    `RECOVER_TRIES` "{" is taken, the rest is dropped. Only called for lines that failed to parse."""
+    decoder, at = json.JSONDecoder(), -1
+    for _ in range(RECOVER_TRIES):
+        at = line.find("{", at + 1)
+        if at < 0:
+            return None
+        try:
+            event, _end = decoder.raw_decode(line, at)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(event, dict):
+            return event
+    return None
 
 
 class ClaudeStream:
