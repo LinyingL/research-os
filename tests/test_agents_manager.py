@@ -1424,6 +1424,78 @@ def test_revert_a_corrupt_copy_is_never_written_back(scene: Scene):
     assert (scene.root / "old.txt").read_text() == "v1\n"
 
 
+def test_v18_a_file_written_back_wrongly_is_not_listed_as_restored(scene: Scene, monkeypatch):
+    # the seam: the write that puts a file back (`durable_write`) leaves other bytes for old.txt, as a sync client or
+    # a partial write would; the file is read again after the write and compared with the picture's hash
+    scene.put("old.txt", "v0\n")
+    scene.put("other.txt", "o0\n")
+    run = scene.go([init_step(), {"op": "write", "path": "old.txt", "text": "v1\n"},
+                    {"op": "write", "path": "other.txt", "text": "o1\n"}, finish_step()])
+    real = record_files.durable_write
+    monkeypatch.setattr(record_files, "durable_write",
+                        lambda path, data, *a, **k: real(path, b"not what was saved\n" if Path(path).name == "old.txt"
+                                                         else data, *a, **k))
+    result = scene.manager.revert(scene.root, scene.pid, run["id"], by=None)
+    assert result["restored"] == ["other.txt"]
+    assert result["skipped"] == [{"path": "old.txt", "reason": "verify_failed"}]
+    assert (scene.root / "other.txt").read_text() == "o0\n"
+    assert (scene.root / "old.txt").read_text() == "not what was saved\n"  # no retry, nothing deleted
+
+
+def test_v18_a_created_file_that_is_still_there_after_the_move_is_not_listed_as_moved(scene: Scene, monkeypatch):
+    run = scene.go([init_step(), {"op": "write", "path": "new.txt", "text": "n\n"},
+                    {"op": "write", "path": "new2.txt", "text": "n2\n"}, finish_step()])
+    real = manager.shutil.move
+    monkeypatch.setattr(manager.shutil, "move", lambda src, dst, *a, **k: None if str(src).endswith("new.txt")
+                        else real(src, dst, *a, **k))  # the move of new.txt does not take effect
+    result = scene.manager.revert(scene.root, scene.pid, run["id"], by=None)
+    assert result["removed"] == ["new2.txt"]
+    assert result["skipped"] == [{"path": "new.txt", "reason": "move_failed"}]
+    assert (scene.root / "new.txt").exists() and not (scene.root / "new2.txt").exists()
+
+
+def test_v18_the_recorded_outcome_follows_the_failed_checks(scene: Scene, monkeypatch):
+    scene.put("a.txt", "a0\n")
+    scene.put("b.txt", "b0\n")
+    run = scene.go([init_step(), {"op": "write", "path": "a.txt", "text": "a1\n"},
+                    {"op": "write", "path": "b.txt", "text": "b1\n"}, finish_step()])
+    real = record_files.durable_write
+    sabotage = {"a.txt", "b.txt"}
+    monkeypatch.setattr(record_files, "durable_write",
+                        lambda path, data, *a, **k: real(path, b"x\n" if Path(path).name in sabotage else data, *a, **k))
+    # every file fails its check: nothing is restored, so the run is not recorded as undone and can be tried again
+    result = scene.manager.revert(scene.root, scene.pid, run["id"], by=None)
+    assert result["restored"] == [] and {s["reason"] for s in result["skipped"]} == {"verify_failed"}
+    assert result["run"]["reverted"] is False and result["run"]["can_revert"] is True
+    assert scene.run(run["id"]).get("reverted") is not True and len(scene.run(run["id"])["revert"]["skipped"]) == 2
+    # one of two fails: the run is undone, partly, and says how many files were left
+    scene.put("a.txt", "a1\n")
+    scene.put("b.txt", "b1\n")
+    sabotage.discard("b.txt")
+    part = scene.manager.revert(scene.root, scene.pid, run["id"], by=None)
+    assert part["restored"] == ["b.txt"] and part["skipped"] == [{"path": "a.txt", "reason": "verify_failed"}]
+    assert part["run"]["reverted"] is True and part["run"]["revert_skipped"] == 1
+    assert scene.run(run["id"])["revert"]["skipped"] == [{"path": "a.txt", "reason": "verify_failed"}]
+
+
+def test_v18_an_ordinary_undo_costs_one_more_hash_per_restored_file(scene: Scene, monkeypatch):
+    scene.put("old.txt", "v0\n")
+    scene.put("gone.txt", "bye\n")
+    run = scene.go([init_step(), {"op": "write", "path": "old.txt", "text": "v1\n"},
+                    {"op": "write", "path": "new.txt", "text": "n\n"}, {"op": "delete", "path": "gone.txt"},
+                    finish_step()])
+    hashed: list[str] = []
+    real = snapshot._hash_and_copy
+    monkeypatch.setattr(snapshot, "_hash_and_copy", lambda full, *a, **k: (hashed.append(Path(full).name),
+                                                                            real(full, *a, **k))[1])
+    result = scene.manager.revert(scene.root, scene.pid, run["id"], by=None)
+    assert sorted(result["restored"]) == ["gone.txt", "old.txt"] and result["removed"] == ["new.txt"]
+    assert result["skipped"] == []
+    # old.txt: the unchanged-since check (as before) and the check of the write-back; gone.txt had no check before
+    # and has the one now; new.txt, moved away, is hashed once as before and not again
+    assert sorted(hashed) == ["gone.txt", "new.txt", "old.txt", "old.txt"]
+
+
 def test_later_run_blocks_an_undo(scene: Scene):
     scene.put("shared.txt", "v0\n")
     scene.write_tasks([{"id": "t1", "text": "A", "owner": "agent:claude-code:sonnet"},

@@ -2174,7 +2174,8 @@ class AgentManager:
         "skipped": [{"path", "reason"}]}`. `removed` are files the run created, moved into the
         run's `reverted/` folder; `restored` come back from the before-picture's copies. A file
         that changed after the run, or that has no copy, is left alone and listed in `skipped`
-        (`changed_since`, `no_copy`, `in_cloud`, `protected`). With `files` only those paths are
+        (`changed_since`, `no_copy`, `in_cloud`, `protected`; `verify_failed` and `move_failed` when the
+        check after a write-back or a move found it not done, 23.7). With `files` only those paths are
         undone (the checked ones of `revert_plan`, 18.1 item 5); a path that could have been
         undone and was not named is left as it is and listed as `kept`. The run is marked undone
         unless nothing could be; what was left alone is kept as `run["revert"]` and counted in the
@@ -2422,6 +2423,13 @@ class AgentManager:
                 logger.warning("could not restore %s of agent run %s", rel, run_id, exc_info=True)
                 skip(rel, "changed_since")
                 return False
+            # DESIGN 23.7: the file is read again and must be what the picture recorded (its hash, as the picture
+            # takes it: one hash of a file of at most the copy limit); else it is not listed as put back
+            if not snapshot.same(snapshot.fingerprint(root, rel), old.get(rel)):
+                logger.warning("%s of agent run %s is not what the before-picture recorded after it was put back",
+                               rel, run_id)
+                skip(rel, "verify_failed")
+                return False
             restored.append(rel)
             recorded.append(rel)
             return True
@@ -2504,6 +2512,9 @@ class AgentManager:
             except OSError:
                 logger.warning("could not move %s of agent run %s away", rel, run_id, exc_info=True)
                 skip(rel, "changed_since")
+                continue
+            if os.path.lexists(path_of(rel)):  # DESIGN 23.7: the move did not take effect, or a file is back already
+                skip(rel, "move_failed")
                 continue
             removed.append(rel)
             moved.append(rel)

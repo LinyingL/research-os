@@ -139,6 +139,11 @@
 - Ask the writing desk's, the LaTeX editor's and the desk's one-off questions
   (removing, deleting, undoing, discarding) in the page, not the system box;
   only "leave with unsaved changes?" still uses it (task V18, DESIGN 23.6).
+- Undoing an agent run now checks each file it puts back against the copy
+  taken before the run: one that does not match is listed as not restored
+  (verify_failed), and a new file that is still in place after being moved
+  away is listed as not moved (move_failed), instead of both being reported
+  as done (task V18, DESIGN 23.7).
 
 ## 1.0.0 — 2026-10-31
 

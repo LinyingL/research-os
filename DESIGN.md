@@ -4241,6 +4241,11 @@ runs can no longer be undone, and runs beyond the 200 are removed.
 
 What the undo will do is listed first, and the person chooses (18.1 item 5).
 
+(amended, task V18) A file is listed as restored only after it has been read again and found to be what the before-picture
+recorded (23.7); if not, it is listed as skipped with the reason `verify_failed`. A created file is listed as moved away only
+when nothing stands at its place afterwards; if something does, it is skipped with `move_failed`. The reasons are now
+`changed_since`, `no_copy`, `in_cloud`, `protected`, `not_recorded`, `kept`, `verify_failed` and `move_failed`.
+
 ### 17.7 In a team
 
 - An agent works where the person who started it works: on the PI's Mac in
@@ -9488,3 +9493,20 @@ again after the answer whether the view, the link or the project is still the on
 page; what remains with the system box are the "leave with unsaved changes?" questions, which are asked from synchronous checks and
 move in a later change.
 Tests: `tests/test_v18_confirm_js.py`. Not seen in the app window or a browser.
+
+### 23.7 An undo is checked before it is believed
+
+An undo used to say 「restored」 when the write did not raise. A file that another program had rewritten in between, that a sync
+client replaced, or that a partial write left with other bytes was then listed as put back. Now each file the undo writes back is
+read again (`snapshot.fingerprint`) and compared with the entry of the before-picture by the picture's own notion of identity
+(`snapshot.same`: the SHA-256 of the content); only a match is listed as `restored`. A mismatch goes to `skipped` with
+`verify_failed`; nothing is written again and nothing is deleted (the file keeps the bytes it has, the run's own version of it is
+already in `reverted/`), and the rest of the undo goes on. A created file that was moved away is listed as `removed` only if
+nothing stands at its place afterwards; otherwise it is `skipped` with `move_failed` (a failed move that raised still reads
+`changed_since`). The run is recorded as before: undone as soon as one file was restored or moved, 部分撤回 with these files
+listed when some were skipped, and not undone, so it can be tried again, when every file was skipped. The cost is one hash for each
+restored file, of a file of at most 16 MB; moved files cost none, and no folder is walked. Not covered: files the picture never
+held (over 16 MB, past the budget, ignored folders) are not restored and are listed as before; a created file renamed back by
+moving it (17.6) is not read again; mode and times are put back best effort and not compared; and a file changed again after the
+check. The page words neither reason yet (it shows its general 「没有改动这个文件」); a later change does. `revert_plan` cannot
+know either and is unchanged. Tests: `tests/test_agents_manager.py` (`test_v18_*`).
