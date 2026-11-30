@@ -792,3 +792,140 @@ def test_a_malformed_official_catalog_never_breaks_the_project_home_of_a_member_
                               "[" * 100_000 + "]" * 100_000):
             monkeypatch.setattr(proposals.Base, "text", lambda self, rel, copy=official_copy: copy if rel == catalog else text(self, rel))
             assert workspace.overview(drive.work)["changed_task_reports"] == [catalog, "tables/a.csv", "tables/b.csv"], official_copy[:40]
+
+
+# -- the project home does not re-read what has not changed (DESIGN.md 23.9) --------------------------
+
+_LONG_AGO = 1_700_000_000
+
+
+@pytest.fixture
+def reads(root, monkeypatch):
+    """The memory of document rows emptied, and the list of every note or report `_read` is asked for."""
+    workspace._ROWS.clear()
+    asked: list[str] = []
+    real = workspace._read
+
+    def counting(root_, rel, **kwargs):
+        if rel.startswith(("research/notes/", "research/results/")):
+            asked.append(rel)
+        return real(root_, rel, **kwargs)
+
+    monkeypatch.setattr(workspace, "_read", counting)
+    yield asked
+    workspace._ROWS.clear()
+
+
+def _old_notes(root: Path, count: int = 3) -> list[str]:
+    rels = [f"research/notes/{i:032x}.md" for i in range(count)]
+    for i, rel in enumerate(rels):
+        _touch(root, rel, f"# Note {i}\n\nWhat note {i} says.\n", _LONG_AGO + i)
+    return rels
+
+
+def test_a_document_that_has_not_changed_is_not_read_again(root, reads):
+    rels = _old_notes(root)
+    first = workspace.overview(root, lang="en")
+    assert sorted(reads) == sorted(rels)
+    reads.clear()
+    assert workspace.overview(root, lang="en") == first and reads == []
+
+
+def test_a_changed_document_is_served_new_and_it_alone_is_read_again(root, reads):
+    rels = _old_notes(root)
+    workspace.overview(root, lang="en")
+    reads.clear()
+    _touch(root, rels[1], "# Note one, rewritten\n\nNew words.\n", _LONG_AGO + 500)
+    docs = {d["path"]: d for d in workspace.overview(root, lang="en")["documents"]}
+    assert reads == [rels[1]]
+    assert docs[rels[1]]["title"] == "Note one, rewritten" and docs[rels[1]]["excerpt"].endswith("New words.")
+
+
+def test_a_file_written_twice_within_the_same_timestamp_is_never_served_stale(root, reads):
+    rel = _old_notes(root, 1)[0]
+    path = root / rel
+    path.write_text("# First write\n", encoding="utf-8")  # modified just now: inside the 3 seconds
+    stamp = path.stat().st_mtime_ns
+    assert workspace.overview(root, lang="en")["documents"][1]["title"] == "First write"
+    path.write_text("# Other write\n", encoding="utf-8")  # same size
+    os.utime(path, ns=(stamp, stamp))
+    assert workspace.overview(root, lang="en")["documents"][1]["title"] == "Other write"
+    assert reads == [rel, rel]
+
+
+def test_a_file_replaced_with_the_same_size_and_time_but_another_inode_is_read_again(root, reads):
+    rel = _old_notes(root, 1)[0]
+    path = root / rel
+    assert workspace.overview(root, lang="en")["documents"][1]["title"] == "Note 0"
+    stamp = path.stat().st_mtime_ns
+    other = path.with_name("other.tmp")
+    other.write_text("# Note 9\n\nWhat note 9 says.\n", encoding="utf-8")  # as long as the first
+    assert other.stat().st_size == path.stat().st_size
+    os.utime(other, ns=(stamp, stamp))
+    os.replace(other, path)
+    reads.clear()
+    assert workspace.overview(root, lang="en")["documents"][1]["title"] == "Note 9" and reads == [rel]
+
+
+def test_a_file_only_in_the_cloud_is_never_remembered(root, reads, monkeypatch):
+    rels = _old_notes(root, 2)
+    workspace.overview(root, lang="en")  # both remembered while they are here
+    real = paths.is_dataless
+    with monkeypatch.context() as cloud:
+        cloud.setattr(paths, "is_dataless", lambda p: Path(p).name == Path(rels[0]).name or real(p))
+        docs = {d["path"]: d for d in workspace.overview(root, lang="en")["documents"]}
+        assert docs[rels[0]]["error"]["code"] == "cloud" and docs[rels[0]]["excerpt"] == "" and "error" not in docs[rels[1]]
+        workspace._ROWS.clear()
+        reads.clear()
+        for _ in range(2):  # not read, not kept
+            assert workspace.overview(root, lang="en")["documents"][2]["error"]["code"] == "cloud"
+        assert reads == [rels[1]] and len(workspace._ROWS) == 1
+    reads.clear()
+    assert workspace.overview(root, lang="en")["documents"][2]["title"] == "Note 0" and reads == [rels[0]]
+
+
+def test_a_read_that_failed_is_not_remembered(root, reads):
+    rel = _old_notes(root, 1)[0]
+    path = root / rel
+    bad = b"\xff" * path.stat().st_size
+    path.write_bytes(bad)
+    os.utime(path, (_LONG_AGO, _LONG_AGO))
+    assert workspace.overview(root, lang="en")["documents"][1]["error"]["code"] == "binary"
+    path.write_text("x" * len(bad), encoding="utf-8")  # as long, and the same time
+    os.utime(path, (_LONG_AGO, _LONG_AGO))
+    doc = workspace.overview(root, lang="en")["documents"][1]
+    assert "error" not in doc and doc["excerpt"] == "x" * len(bad)
+
+
+def test_the_language_shapes_the_title_of_a_document_without_a_heading(root, reads):
+    _touch(root, "research/notes/" + "a" * 32 + ".md", "No heading, only text.\n", _LONG_AGO)
+    titles = [workspace.overview(root, lang=lang)["documents"][1]["title"] for lang in ("en", "zh", "en", "zh")]
+    assert titles == ["Note", "笔记", "Note", "笔记"]
+
+
+def test_changing_what_overview_returns_does_not_change_the_next_answer(root, reads):
+    _old_notes(root)
+    first = workspace.overview(root, lang="en")
+    again = workspace.overview(root, lang="en")
+    for doc in again["documents"]:
+        doc.update(title="changed", excerpt="changed", modified="changed", extra=1)
+        doc["officialness"]["state"] = "changed"
+    assert workspace.overview(root, lang="en") == first
+
+
+def test_the_answer_is_the_same_with_the_memory_and_without_it(root, reads, monkeypatch):
+    def both(lang):
+        remembered = [workspace.overview(root, lang=lang) for _ in range(2)]  # the second is served from the memory
+        with monkeypatch.context() as m:
+            m.setattr(workspace._ROWS, "get", lambda key, default=None: default)
+            assert workspace.overview(root, lang=lang) == remembered[0] == remembered[1]
+    rels = _old_notes(root, 4)
+    _touch(root, "research/results/" + "r" * 32 + ".md", "Without a heading " * 30, _LONG_AGO + 9)
+    (root / "research/notes/dir.md").mkdir()
+    both("en")
+    both("zh")
+    workspace.save_document(root, {"path": workspace.OVERVIEW_PATH, "content": "# Plan\n\nWhy.\n", "revision": None})
+    _touch(root, rels[2], "# Changed\n", _LONG_AGO + 20)
+    (root / rels[3]).unlink()
+    both("en")
+    both("zh")

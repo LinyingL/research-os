@@ -23,11 +23,12 @@ import re
 import secrets
 import sqlite3
 import stat
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
-from researchos import db, desk, history, officialness, paths, proposals, settings
+from researchos import db, desk, history, memo, officialness, paths, proposals, settings
 from researchos.agents import labels as agent_labels
 from researchos.ingest import attempts as attempts_ingest
 from researchos.ingest import files as ingest_files
@@ -203,6 +204,43 @@ def _document(root: Path, rel: str, raw: bytes | None, *, lang: str = "zh") -> d
     content = _decode(raw) if raw is not None else ""
     title = _heading(content) or _title(kind, lang)
     return {"path": rel, "kind": kind, "title": title, "content": content, "revision": _revision(raw)}
+
+
+#: What `overview` makes of each note and report (DESIGN.md 23.9), by the file's path and stamp, the language and
+#: the version of this derivation: (kind, title, excerpt, revision, modified), all text, so nothing in it can be changed
+#: by whoever is handed the answer. At most 2000 rows, least recently used first (`memo.Memo`; 500 documents fit).
+_ROWS = memo.Memo(2000)
+_ROWS_VERSION = 1  # raise it when `_document_row` derives something else
+_EXCERPT_CHARS = 200
+
+
+def _document_row(root: Path, rel: str, lang: str) -> tuple[str, str, str, str | None, str | None]:
+    """What `overview` shows of one document, read again only when its stamp (path, inode, size, modification time)
+    is not the one a row was kept for. A file modified in the last `memo.RACY_NS`, one in the cloud, one that cannot
+    be read or statted, and a file that changed while it was read are read every time and never kept."""
+    began = time.time_ns()
+    full = _confined(root, rel)  # as `_read` does: a link or a cloud-only file is refused whether a row is kept or not
+    try:
+        before = os.lstat(full)
+    except OSError:
+        before = None
+    key = None
+    if before is not None and stat.S_ISREG(before.st_mode) and memo.settled(before, began):
+        key = (str(full), memo.stamp(before), lang, _ROWS_VERSION, _EXCERPT_CHARS)
+        kept = _ROWS.get(key)
+        if kept is not None:
+            return kept
+    raw = _read(root, rel)
+    item = _document(root, rel, raw, lang=lang)
+    row = (item["kind"], item["title"], " ".join(item["content"].split())[:_EXCERPT_CHARS], item["revision"],
+           _modified(root, rel) if raw is not None else None)
+    try:
+        unchanged = key is not None and raw is not None and memo.stamp(os.lstat(full)) == key[1]
+    except OSError:
+        unchanged = False
+    if unchanged:
+        _ROWS.put(key, row)
+    return row
 
 
 def _modified(root: Path, rel: str) -> str | None:
@@ -684,12 +722,9 @@ def overview(root: str | Path, lang: str = "zh") -> dict[str, Any]:
     found = [OVERVIEW_PATH] + [rel for _changed, rel in candidates[:DOCUMENT_LIMIT - 1]]
     for rel in found:
         try:
-            raw = _read(root, rel)
-            item = _document(root, rel, raw, lang=lang)
-            revisions[rel] = _revision(raw)
-            modified = _modified(root, rel) if raw is not None else None
-            documents.append({k: item[k] for k in ("path", "kind", "title")}
-                             | {"excerpt": " ".join(item["content"].split())[:200], "modified": modified})
+            kind, title, excerpt, revision, modified = _document_row(root, rel, lang)
+            revisions[rel] = revision
+            documents.append({"path": rel, "kind": kind, "title": title, "excerpt": excerpt, "modified": modified})
         except (WorkspaceError, OSError) as exc:
             error = exc if isinstance(exc, WorkspaceError) else WorkspaceError("unreadable", str(exc), 409)
             documents.append({"path": rel, "kind": _kind(rel), "title": Path(rel).stem,

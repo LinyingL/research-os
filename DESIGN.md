@@ -9539,3 +9539,17 @@ not know is left out, never shown as its code. Not done:
 a change inside a folder that is recorded but not walked (`node_modules`, `.venv`, ...) and one in `.git`'s files beyond the
 states, because the pictures hold no mark that tells; a mark would have to be recorded first. Tests: `tests/test_agents_manager.py`
 (`test_v18_*` on `uncovered`).
+
+### 23.9 The project home does not re-read what has not changed
+
+The project home asked for its answer again after every change it noticed, and each time `overview` opened every note and report
+(up to `DOCUMENT_LIMIT`, 500) only to cut the same title and 200 characters from it. The step that reads one document and
+derives its kind, title, excerpt, revision and `modified` now keeps its result in a `memo.Memo` (18.4, item 7) under the file's
+path, device, inode, size and modification time (ns), the language (it names a document without a heading) and the version of
+this derivation; nothing is ever dropped by hand, a changed file has another key. What is kept is a tuple of texts; the
+dictionaries of the answer, with their `officialness` mark, are built from it on every call, so nobody can change a kept row. A
+file modified within the last 3 s (`memo.RACY_NS`), one that is only in the cloud or a link, one that cannot be statted or read,
+and one whose stamp changed while it was read are read every time and never kept; the folder, the links and the cloud are looked
+at on every call, as before. The whole answer is not kept: the team's proposals, `can_write`, the tasks and the files change
+with no document's stamp changing. The memory holds 2000 rows, so 500 documents fit; beyond that the least recently used go and
+are read again. Not done: the file list, the tasks and `local_annotations` are read as before. Tests: `tests/test_workspace.py`.
