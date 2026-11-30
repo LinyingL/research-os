@@ -125,6 +125,12 @@
   and gives it back to the control you came from when it closes; the page
   behind stays usable and a refresh of the same item does not move the focus
   (task V18, DESIGN 23.5).
+- Stopping the service and four questions about an old index, a copied
+  folder and a records file are now asked inside the page, not in the
+  system's grey box, with Cancel as a quiet link; when something would be
+  given up, the confirming button is the plain one and the focus starts on
+  Cancel; Esc and a click outside say no, and Tab stays in the question
+  (task V18, DESIGN 23.6).
 
 ## 1.0.0 — 2026-10-31
 

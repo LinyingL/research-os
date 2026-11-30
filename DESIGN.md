@@ -7115,6 +7115,12 @@ Nothing on disk is renamed: `research/results/`, `tasks.json`'s `report`,
   primary button may be created and holds every button it makes with a label to a name
   in this list; `tests/test_v16_presentation_js.py` counts the primaries of each page
   under node in both languages, a closed fold not counted.
+- **A question asked in the page** (*amended, task V18*): a confirmation (23.6) is a dialog, so a surface of its own. When the answer
+  destroys or gives up something (delete, discard, release, remove, forget, stop), the confirming button is the plain outline button,
+  neither the primary nor clay, and the focus is on 「取消」, so that a key pressed in haste says no. When nothing is lost (continue,
+  leave, a replacement that loses nothing) the confirming button is the primary and has the focus. 「取消」 is a text link
+  (`ws-text-link`, a real button) in both, the dialog uses no clay (a question is not an error), and the button says the act where
+  the page has a word for it (停止服务) and 「确定」 where it has none.
 - **The clay colour means "something is wrong"** (*amended, B5-1*): errors,
   broken provenance, a warning 21.5 settled (the paper relies on a figure or table
   that is broken), a run out of bounds (越过了限制) and a problem line in 备份. Every
@@ -9459,3 +9465,22 @@ moved to another control of the page, nothing is moved and no other target is in
 Esc already closed the panel through `closePanel` (21.8: 关闭 and Escape are deliberate) and still does, so it hands the focus back too.
 Not done: that Esc ignores a key a nested widget has taken or typed during IME composition is not added here. Tests:
 `tests/test_v16_b52_pages_js.py` (`focus`, `labelled dialog`). Not tried with VoiceOver or in the app window.
+
+### 23.6 A question is asked in the page
+
+The system box (`confirm()`) takes no part in the page's typography, cannot say which button is the dangerous one, and in the Mac
+app looks like another program's. `askConfirm(text, { yes, danger })` in app.html asks in the page and answers a promise of true or
+false; the text and the label of the confirming button are already in the screen's language. It reuses the look of `.add-confirm`
+on a scrim of its own (`.confirm-scrim`, above the side panel's) and has the presentation 21.8 gives it: `danger` makes the confirming
+button the plain one and puts the focus on 「取消」, otherwise it is the primary and has the focus.
+Unlike the side panel (23.5) it is modal: `role="alertdialog"`, `aria-modal="true"`, named by its question, the page behind covered.
+Tab and Shift-Tab pass between its two buttons only; Esc and a click on the scrim answer no; Enter and Space do what the focused button
+does, so Enter is not a yes, and a held key does nothing. The keys are taken in the capture phase and stopped there, so an Esc that
+answers the question does not also close the panel behind it or reach the canvas or the route map. Closing gives the focus back to the
+control that had it, if it is still in the page. Only one question is open at a time: a second `askConfirm` answers no at once and
+leaves the open one alone. Where the page cannot be drawn -- the tests' stub documents, which have no `HTMLElement` body, a thing
+every real window has -- the native `confirm` answers, so a stub of it still decides and the native box is never chosen in a browser.
+Moved now (app.html's own): 停止服务, 以文件为准 (plain button), 这不是这个项目的, and the two questions of a copied folder (the
+primary), each asking again whether the project is still the one asked about. Not moved: the other modules' questions, and the
+unsaved-changes checks that many callers read as a plain yes or no (`mayLeave`, `mayLeavePanel`, `mayReplacePanel`) -- later tasks.
+Tests: `tests/test_v18_confirm_js.py`. Not seen in the app window or a browser.
