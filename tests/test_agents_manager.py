@@ -1780,7 +1780,8 @@ def test_a_chatty_descendant_does_not_keep_a_finished_run_going(scene: Scene, mo
     started = time.monotonic()
     run = scene.wait(scene.start()["id"], timeout=20)
     assert time.monotonic() - started < 15
-    assert run["state"] == "ended" and run["leftovers"] == 1
+    why = {k: run.get(k) for k in ("state", "error", "exit_code", "leftovers", "events_truncated")}
+    assert run["state"] == "ended" and run["leftovers"] == 1, f"the run did not end cleanly: {why}"
     assert wait_gone(int(child.read_text()))
 
 
