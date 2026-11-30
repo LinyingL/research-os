@@ -354,6 +354,12 @@ Endpoints (all GET unless noted):
                             `{state: "done", fields, dropped, model, cut}`
                             or its refusal; `draft_unknown` (404) for an id
                             not known for the served project (16.5).
+    POST /api/attempts/draft/<ID>/cancel -- forgets that draft at once and
+                            answers 200 `{draft: ID, state: "cancelled"}`
+                            (the model call itself is not interrupted; its
+                            outcome is dropped when it ends); an id not
+                            known for the served project is `draft_unknown`
+                            (404). Writes nothing; guarded as the POST above.
     POST /api/zotero/open-attachment -- `{"item_key", "attachment_key"?}`:
                             「打开 PDF」, only the file the Zotero database
                             names for that item, inside its storage
@@ -2419,6 +2425,17 @@ class DraftJobs:
         if isinstance(outcome, DraftError):
             raise DraftError(outcome.state[len("draft_"):], outcome.status, str(outcome))
         return outcome
+
+    def cancel(self, project_root: Path, draft_id: str) -> dict[str, Any]:
+        """`POST /api/attempts/draft/<id>/cancel`: forget the draft at once. Its thread cannot be stopped; it
+        ends on the job dict it holds, which no longer is in the table, so nothing is kept or re-inserted."""
+        with self._lock:
+            self._drop_old()
+            job = self._jobs.get(draft_id)
+            if job is None or job["root"] != str(project_root.resolve()):
+                raise DraftError("unknown", 404, f"no draft {draft_id!r} for this project")
+            del self._jobs[draft_id]
+        return {"draft": draft_id, "state": "cancelled"}
 
     def _drop_old(self) -> None:
         now = time.monotonic()
@@ -5098,6 +5115,13 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                 body = self._read_json_object()
                 self._require_unblocked()
                 self._send_json(202, self.server.drafts.start(self._project_root(), body))
+            elif parsed.path.startswith("/api/attempts/draft/") and parsed.path.endswith("/cancel"):
+                # 16.5 (amended): the page stopped waiting -- forget the draft; writes nothing,
+                # guarded exactly as the POST above (origin and session came first, then this).
+                self._read_json_object()
+                self._require_unblocked()
+                self._send_json(200, self.server.drafts.cancel(
+                    self._project_root(), parsed.path[len("/api/attempts/draft/"):-len("/cancel")]))
             elif parsed.path == "/api/projects/rename":
                 # 10.4: the registry label only, never the folder.
                 self._send_json(200, rename_payload(self._read_json_object()))

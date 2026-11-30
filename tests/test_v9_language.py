@@ -3030,6 +3030,101 @@ def test_16_4_a_word_document_typed_whole_goes_as_typed_and_a_refusal_names_it()
     assert english == "Could not read paper.docx"
 
 
+_DRAFT_WAIT = r"""
+let now = 0, waits = [], posts = [], asked = 0, polls = [], cancelFails = false;
+const realTimeout = setTimeout;
+global.setTimeout = (fn, ms) => { if (ms) { waits.push(ms); now += ms; } return realTimeout(fn, 0); };
+Date.now = () => now;
+global.apiGet = async (path) => {
+  if (path.startsWith("/api/attempts/draft/")) { asked += 1; const next = polls.shift(); return typeof next === "function" ? next() : next; }
+  return path === "/api/settings/llm"
+    ? { base_url: "http://127.0.0.1:1234/v1", model: "m", saved: {}, where: "this_mac", host: "127.0.0.1" } : { nodes: [] };
+};
+global.apiPost = async (path) => {
+  if (path.endsWith("/cancel")) { posts.push(path); if (cancelFails) throw new Error("down"); return { draft: "ab12", state: "cancelled" }; }
+  return { draft: "ab12", state: "running" };
+};
+const DONE = { state: "done", fields: { description: { text: "OLS", sources: ["a.py"] }, result: { text: "b = 1", sources: ["a.py"] } },
+  dropped: {}, model: "m", cut: [] };
+const miss = () => { throw new Error("请求 /api/attempts/draft/ab12 时网络出错：Load failed"); };
+const slow = () => { const e = new Error("等了太久"); e.timedOut = true; throw e; };
+const refusal = () => { const e = new Error("x"); e.status = 502; e.state = "draft_model_failed"; throw e; };
+async function scene(list, act) {
+  now = 0; waits = []; posts = []; asked = 0; polls = list.slice();
+  const desc = el("textarea"), result = el("textarea");
+  el("form").append(desc, result);
+  const block = attemptDraftBlock({ description: desc, result: result }, [], false, {});
+  const go = find(block.el, (n) => n.tag === "button" && n.textContent === "生成草稿");
+  const path = all(block.el, (n) => n.tag === "input")[0], status = block.el.children[4];
+  await tick();
+  path.value = "a.py";
+  const stop = () => find(block.el, (n) => n.tag === "button" && n.textContent === "不等了");
+  const run = go.fire("click");
+  if (act) await act({ block, go, status, stop, desc, result });
+  await run;
+  return { cells: [desc.value, result.value], status: [status.className, status.textContent, status.err], go: go.disabled,
+    waits: waits.slice(), posts: posts.slice(), asked, stop: !!stop(), now };
+}
+const until = async (cond) => { for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => realTimeout(r, 1)); };
+(async () => {
+  const out = {};
+  out.pace = await scene([...Array(8).fill({ state: "running" }), DONE]);
+  out.limit = await scene(Array(500).fill({ state: "running" }), () => { cancelFails = true; });
+  cancelFails = false;
+  let late;
+  out.stopped = await scene([{ state: "running" }, () => new Promise((r) => { late = r; })], async (h) => {
+    await until(() => asked === 2);
+    out.during = [!!h.stop(), h.stop() && h.stop().className, h.go.disabled];
+    await h.stop().fire("click");
+    out.after = [h.go.disabled, h.status.className, h.status.textContent, !!h.stop(), posts.length];
+    late(DONE);
+    await new Promise((r) => realTimeout(r, 5));
+  });
+  out.missesThenAnswer = await scene([miss, slow, DONE]);
+  out.missesInterleaved = await scene([miss, { state: "running" }, miss, miss, DONE]);
+  out.threeMisses = await scene([miss, miss, slow, DONE]);
+  out.refused = await scene([{ state: "running" }, refusal, DONE]);
+  out.closed = await scene([{ state: "running" }], (h) => { h.block.el.isConnected = false; });
+  process.stdout.write(JSON.stringify(out));
+})();
+"""
+
+
+@needs_node
+def test_v18_the_wait_for_a_draft_has_a_pace_a_limit_and_a_way_out():
+    """16.5 (amended, task V18): asks after 2, 2, 4, 4, 8 and then every 10 seconds; 10 minutes without an outcome
+    stops it, sends the cancel once and says so as an error; 「不等了」 (a text link) stops asking, sends the cancel
+    once, frees 生成草稿, says it plainly and never fills a draft that comes later; up to two failed asks in a row
+    are waited out, a third ends it with the error and no cancel; an answer that is a refusal ends it at once;
+    closing the form sends the cancel and shows nothing."""
+    out = _draft_run(None, _DRAFT_DOM + _app_function("function apiError(") + _DRAFT_WAIT)
+    cancel = ["/api/attempts/draft/ab12/cancel"]
+    assert out["pace"]["waits"] == [2000, 2000, 4000, 4000, 8000, 10000, 10000, 10000, 10000]
+    assert out["pace"]["cells"] == ["OLS", "b = 1"] and out["pace"]["posts"] == [] and out["pace"]["stop"] is False
+    limit = out["limit"]
+    assert limit["now"] == 600000 and set(limit["waits"][5:]) <= {10000} | {limit["waits"][-1]}
+    assert limit["waits"][:5] == [2000, 2000, 4000, 4000, 8000]
+    assert limit["posts"] == cancel and limit["stop"] is False and limit["go"] is False  # the failed cancel is ignored
+    assert limit["status"] == ["panel-status err", "等了 10 分钟还没有草稿，已不再等待。可以减少文件后再试。", None]
+    assert out["during"] == [True, "ws-text-link", True]
+    assert out["after"] == [False, "panel-status ", "已不再等这份草稿。模型可能还会跑完，结果不会用上。", False, 1]
+    stopped = out["stopped"]
+    assert stopped["cells"] == ["", ""] and stopped["posts"] == cancel and stopped["go"] is False and stopped["stop"] is False
+    assert stopped["status"][:2] == ["panel-status ", "已不再等这份草稿。模型可能还会跑完，结果不会用上。"]
+    for name in ("missesThenAnswer", "missesInterleaved"):
+        assert out[name]["cells"] == ["OLS", "b = 1"] and out[name]["posts"] == [], name
+    assert out["missesInterleaved"]["asked"] == 5
+    three = out["threeMisses"]
+    assert three["asked"] == 3 and three["posts"] == [] and three["cells"] == ["", ""] and three["stop"] is False
+    assert three["status"][0] == "panel-status err" and three["status"][1:] == ["没能生成草稿", "等了太久"]  # the last ask's error
+    assert three["waits"] == [2000, 2000, 4000]
+    assert out["refused"]["asked"] == 2 and out["refused"]["posts"] == [] and out["refused"]["cells"] == ["", ""]
+    assert out["refused"]["status"][2] == "draft_model_failed" and out["refused"]["stop"] is False
+    closed = out["closed"]
+    assert closed["asked"] == 0 and closed["posts"] == cancel and closed["go"] is False and closed["stop"] is False
+    assert closed["status"][1] == "正在请模型起草…可能要等一两分钟"
+
+
 def test_16_1_the_form_freezes_the_draft_block_and_builds_it_for_new_rows_only():
     """The wiring the node run above cannot reach: setFormDisabled freezes
     the block; the block is frozen before the preview is asked for (and

@@ -3928,6 +3928,13 @@ request stays open while the model works.
   wait for the model, the request going past any proxy, nothing written.
   The draft lives in the engine's memory only; quitting the app drops it.
   The GET is a read (18.1): it writes nothing and starts nothing.
+- (amended, task V18) The page asks after 2, 2, 4, 4 and 8 seconds and then
+  every 10; 10 minutes after the 202 it stops, sends the cancel and says
+  「等了 10 分钟还没有草稿，已不再等待。可以减少文件后再试。」. While the draft is made a text
+  link 「不等了」 stops it: `POST /api/attempts/draft/<id>/cancel` forgets the
+  draft at once (404 `draft_unknown` if unknown), and the page says 「已不再等这份草稿。
+  模型可能还会跑完，结果不会用上。」 The model call is not interrupted: only its
+  outcome is dropped. Closing the form sends the cancel too, silently.
 
 ## Section 17 — AI agents carry out tasks (task V13)
 
@@ -9419,3 +9426,8 @@ place of an empty chip and of the waiting hint of 23.2, never of 「地图有改
 not cover it or hide it. The next answer clears it through the chip's usual path (`updateChipFromStatus`), which shows the waiting hint
 again if another request still waits. Not done: the project-state chips (8.10) are not consulted; no request is cancelled; the run
 poll of the writing desk keeps its own pace and wording. Tests: `tests/test_v14_agent_speed.py` (`test_v18_*`).
+
+### 23.4 The wait for a draft ends
+
+A draft's wait (16.5) is the one wait the page ends itself: after 10 minutes, on 「不等了」, or at the third failed ask in a row (an
+answer that refuses ends it at once). The engine is told, best effort, except when it is not answering. Tests: `test_v9_language.py` (`test_v18_*`).

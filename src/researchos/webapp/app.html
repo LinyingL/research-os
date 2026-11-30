@@ -4293,7 +4293,10 @@ function draftErrorText(err) {
 
 // 16.5: how often the page asks for a draft the POST started. No request
 // waits on the model: the app's WebKit window gives one up after 60 seconds.
-const DRAFT_POLL_MS = 2000;
+// The gaps before the first asks, then every DRAFT_LATER_MS; after DRAFT_LIMIT_MS
+// the page stops; this many failed asks in a row end the wait (23.4).
+const DRAFT_GAPS_MS = [2000, 2000, 4000, 4000, 8000];
+const DRAFT_LATER_MS = 10000, DRAFT_LIMIT_MS = 600000, DRAFT_MISSES = 3;
 
 // 12.13: a disclosure's quiet line chevron, the one node.js draws -- parsed
 // from markup, so the page names no namespace address.
@@ -4419,16 +4422,54 @@ function attemptDraftBlock(inputs, attempts, proposing, columns) {
     busy = false;
     sync();
   }
-  // 16.5: the POST started the draft; ask for it until it is no longer running.
-  // Null once the form is closed: there is nothing left to fill.
+  // 16.5: the POST started the draft; ask for it until it is no longer running, at the pace above. Null when
+  // nothing is to be filled: the form was closed, 「不等了」 was clicked, or the limit passed (said here). Either
+  // end sends the cancel, best effort. A failed ask (no answer: no err.status) is waited out twice; an answer
+  // that refuses (err.status) ends the wait at once.
   async function draftOutcome(started) {
-    let d = started;
-    while (d && d.state === "running") {
-      await new Promise((r) => setTimeout(r, DRAFT_POLL_MS));
-      if (box.isConnected === false) return null;
-      d = await apiGet("/api/attempts/draft/" + encodeURIComponent(started.draft));
+    const cancelPath = "/api/attempts/draft/" + encodeURIComponent(started.draft) + "/cancel";
+    const sendCancel = () => { apiPost(cancelPath, {}).catch(() => { /* the draft is forgotten or the engine is gone */ }); };
+    let over = false, stopNow;
+    const stopped = new Promise((r) => { stopNow = r; });
+    const stop = mkButton(t("不等了"), "ws-text-link", () => {
+      over = true;
+      stop.remove();
+      sendCancel();
+      stopNow();
+      busy = false;
+      sync();
+      setFormStatus(status, "", t("已不再等这份草稿。模型可能还会跑完，结果不会用上。"));
+    });
+    actions.appendChild(stop);
+    const began = Date.now();
+    let d = started, asks = 0, missed = 0;
+    try {
+      while (d && d.state === "running") {
+        const left = DRAFT_LIMIT_MS - (Date.now() - began), gap = DRAFT_GAPS_MS[asks++] || DRAFT_LATER_MS;
+        await Promise.race([new Promise((r) => setTimeout(r, Math.max(0, Math.min(gap, left)))), stopped]);
+        if (over) return null;
+        if (box.isConnected === false) { sendCancel(); return null; }
+        if (Date.now() - began >= DRAFT_LIMIT_MS) {
+          sendCancel();
+          setFormStatus(status, "err", t("等了 10 分钟还没有草稿，已不再等待。可以减少文件后再试。"));
+          return null;
+        }
+        try {
+          const ask = apiGet("/api/attempts/draft/" + encodeURIComponent(started.draft));
+          ask.catch(() => { /* an ask given up on may still fail: nobody is waiting for it */ });
+          const answer = await Promise.race([ask, stopped]);
+          if (over) return null; // an answer that comes after 不等了 is never filled in
+          d = answer;
+          missed = 0;
+        } catch (err) {
+          if (over) return null;
+          if (typeof err.status === "number" || ++missed >= DRAFT_MISSES) throw err;
+        }
+      }
+      return d;
+    } finally {
+      stop.remove();
     }
-    return d;
   }
   function fill(d) {
     // 16.1: a draft that arrives while the preview is made or stands is not put into the frozen form.
