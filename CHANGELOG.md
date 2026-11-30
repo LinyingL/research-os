@@ -12,6 +12,8 @@
   answered with an error and no longer crashes the connection's thread.
 - A file or image request whose path has a NUL byte is refused (403) like a
   path outside the project, not answered with an internal error.
+- Keep a stranger from holding the phone gateway: a connection has 30 seconds
+  for its TLS handshake and its whole request and is shut down after that.
 
 ## 1.0.0 — 2026-10-31
 

@@ -9320,3 +9320,15 @@ Behaviour and design:
   listed by its key in “Show code”.
 - *Not done in R:* a table wider than the measure scrolling in its own box; the text selection's tint; figures, tables and
   footnotes after `\appendix` stay unknown; `\part` shows no number.
+
+## Section 23 — Quiet reliability (task V18)
+
+V18 makes long or hostile operations end instead of hanging.
+
+### 23.1 No stranger holds the phone gateway
+
+A connection to the phone gateway has 30 seconds (`REQUEST_SECONDS`) for its TLS handshake and the whole of its request, and is shut
+down when they pass, so its thread ends and its slot (one of the sixteen) comes back. `STALL_SECONDS` (5) still bounds each single
+wait; it is per socket operation and alone let a stranger with no token hold every slot by sending a byte every few seconds. The clock
+stops once the request has been read: the engine call that follows has its own time (`Controller.forward`), and the phone's normal
+requests, which are read in well under a second, never come near the limit. Tests: `tests/test_mobile_access.py`.

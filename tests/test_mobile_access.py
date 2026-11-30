@@ -430,3 +430,100 @@ def test_a_target_that_is_not_ascii_is_refused_as_any_target_outside_the_list(ph
     assert json.loads(answer.partition(b'\r\n\r\n')[2])['message'] == 'This action is not available on the phone'
     assert 'Traceback' not in capfd.readouterr().err
     assert not mobile.allowed('GET', '/api/workspace?project=\xe9') and mobile.allowed('GET', '/api/workspace?project=%C3%A9')
+
+
+def _tls(controller, timeout=10):
+    """A connection to the gateway that has finished its TLS handshake and has sent nothing yet."""
+    sock = socket.create_connection(('127.0.0.1', controller.status()['port']), timeout=timeout)
+    try:
+        return ssl._create_unverified_context().wrap_socket(sock, server_hostname='127.0.0.1')
+    except BaseException:
+        sock.close()
+        raise
+
+
+def _drip(tls, gap, patience):
+    """Sends one more byte of a request line every `gap` seconds. The seconds until the gateway let go of it (a send failed, or the read found the
+    connection closed), or None if it was still being served after `patience`."""
+    started = time.monotonic()
+    tls.settimeout(gap)
+    while time.monotonic() - started < patience:
+        try:
+            tls.sendall(b'G')
+            if tls.recv(1) == b'':
+                return time.monotonic() - started
+        except TimeoutError:
+            continue   # nothing said back: it is being served
+        except (OSError, ssl.SSLError):
+            return time.monotonic() - started
+    return None
+
+
+def _settled(gateway, wait=5):
+    """Whether the slots and every clock are back."""
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if _free_slots(gateway) == 16 and gateway.deadlines == {}:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_a_connection_that_drips_its_request_is_shut_down_when_the_time_for_it_is_up(phone, monkeypatch):
+    """Scenario: a client finishes TLS and sends one byte of a request line every 0.2 s, so no single wait reaches STALL_SECONDS (0.6 s here, 5 in
+    life). Before, it kept its slot as long as it liked. The handshake and the whole request have REQUEST_SECONDS (1 s here, 30 in life); when they
+    pass the connection is shut down, its thread ends and the slot and the clock are back."""
+    _, engine, controller = phone
+    gateway = controller.httpd
+    monkeypatch.setattr(mobile, 'STALL_SECONDS', 0.6)
+    monkeypatch.setattr(mobile, 'REQUEST_SECONDS', 1.0)
+    tls = _tls(controller)
+    try:
+        closed_after = _drip(tls, 0.2, patience=3)
+    finally:
+        tls.close()
+    assert closed_after is not None and 0.5 <= closed_after < 2.5
+    assert _settled(gateway)
+
+
+def test_a_slow_but_honest_request_is_served_inside_the_limit(phone, monkeypatch):
+    """Scenario: a phone on a poor link sends a task in pieces, 0.3 s between them and 1.5 s in all, which is more than STALL_SECONDS (1 s here) in
+    total and less than REQUEST_SECONDS: it is saved and answered 200. The time for a request is a limit on the whole, not on each wait."""
+    root, engine, controller = phone
+    _, paired = _pair(controller)
+    monkeypatch.setattr(mobile, 'STALL_SECONDS', 1.0)
+    monkeypatch.setattr(mobile, 'REQUEST_SECONDS', 8.0)
+    body = json.dumps({'project': str(root), 'revision': None, 'tasks': [
+        {'id': 'slow-task', 'text': 'Sent over a poor link', 'owner': 'agent:codex:gpt-6.1-sol',
+         'attempt': 'attempt:research/attempts.md#1'}]}).encode()
+    head = (b'POST /api/workspace/tasks HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nAuthorization: Bearer '
+            + paired['token'].encode() + b'\r\nContent-Length: ' + str(len(body)).encode() + b'\r\n\r\n')
+    step = len(body) // 4 + 1
+    tls = _tls(controller)
+    try:
+        started = time.monotonic()
+        for piece in [head] + [body[i:i + step] for i in range(0, len(body), step)]:
+            tls.sendall(piece)
+            time.sleep(0.3)
+        assert time.monotonic() - started > 1.0
+        answer = b''
+        while chunk := tls.recv(65536):
+            answer += chunk
+    finally:
+        tls.close()
+    assert _status_of(answer) == 200, answer[:200]
+    assert workspace.read_tasks(root)[0][0]['text'] == 'Sent over a poor link'
+
+
+def test_the_clock_stops_when_the_request_has_been_read(phone, monkeypatch):
+    """Scenario: the engine takes 1.2 s over a read, with REQUEST_SECONDS at 0.4. The request was all in long before; the engine call has its own
+    thirty seconds (`Controller.forward`), so the phone is answered, not cut off by the clock of the reading."""
+    _, engine, controller = phone
+    _, paired = _pair(controller)
+    monkeypatch.setattr(mobile, 'REQUEST_SECONDS', 0.4)
+
+    def slow(*args):
+        time.sleep(1.2)
+        return 200, 'application/json', b'{"slow": true}'
+    monkeypatch.setattr(controller, 'forward', slow)
+    assert _call(controller, 'GET', '/api/workspace', token=paired['token']) == (200, {'slow': True})
