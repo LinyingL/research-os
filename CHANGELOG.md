@@ -13,8 +13,9 @@
 - A file or image request whose path has a NUL byte is refused (403) like a
   path outside the project, not answered with an internal error.
 - Keep a stranger from holding the phone gateway: a connection has 30 seconds
-  for its TLS handshake and its whole request and is shut down after that; a
-  client that connects and drops no longer fills the log.
+  for its TLS handshake and its whole request and is shut down after that, and
+  one address holds at most eight of the sixteen connections, so the paired
+  phone still gets in; a client that connects and drops no longer fills the log.
 
 ## 1.0.0 — 2026-10-31
 

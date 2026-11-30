@@ -44,6 +44,10 @@ STALL_SECONDS = 5
 #: be on a poor mobile link). When it has passed the connection is shut down, so its thread ends and its slot comes back. The clock stops once the
 #: request has been read: the engine call that follows has its own 30 s (`Controller.forward`).
 REQUEST_SECONDS = 30
+#: How many of the gateway's sixteen slots one client address may hold at once, so that a stranger can never take all of them and a phone at another
+#: address still gets in. The installed client (0.1.0) has at most two requests in flight, the two threads of the executor in ResearchOSPlugin.java
+#: that every request goes through, and the gateway speaks one request per connection: eight cannot refuse it.
+SLOTS_PER_ADDRESS = 8
 _TOKEN = re.compile(r'[A-Za-z0-9_-]{32,128}\Z')
 _ID = re.compile(r'[a-f0-9]{32}\Z')
 _HASH = re.compile(r'[a-f0-9]{64}\Z')
@@ -363,6 +367,8 @@ class Gateway(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], controller: Controller, context: ssl.SSLContext):
         self.controller, self.context = controller, context
         self.slots = threading.BoundedSemaphore(16)
+        self.held: dict[str, int] = {}   # the slots each client address holds now; `books` makes the count and the take one step
+        self.books = threading.Lock()
         self.deadlines: dict[Any, _Deadline] = {}   # the clock of each connection that is being read, by its socket
         super().__init__(address, Handler)
 
@@ -377,15 +383,31 @@ class Gateway(ThreadingHTTPServer):
             raw.close()
             raise
 
+    def _take(self, address: str) -> bool:
+        with self.books:
+            if self.held.get(address, 0) >= SLOTS_PER_ADDRESS or not self.slots.acquire(blocking=False):
+                return False
+            self.held[address] = self.held.get(address, 0) + 1
+            return True
+
+    def _give(self, address: str) -> None:
+        with self.books:
+            if self.held.get(address, 0) > 1:
+                self.held[address] -= 1
+            else:
+                self.held.pop(address, None)
+            self.slots.release()
+
     def process_request(self, request, client_address):
-        if not self.slots.acquire(blocking=False):
+        address = client_address[0]
+        if not self._take(address):   # all sixteen are in use, or this address already holds its eight: closed at once, the others are not touched
             request.close()
             return
         try:
             self.deadlines[request] = _Deadline(request)
             super().process_request(request, client_address)
         except BaseException:   # no clock or no thread to serve it: the caller shuts the socket down (and with it the clock)
-            self.slots.release()
+            self._give(address)
             raise
 
     def process_request_thread(self, request, client_address):
@@ -399,7 +421,7 @@ class Gateway(ThreadingHTTPServer):
                 return
             super().process_request_thread(request, client_address)
         finally:
-            self.slots.release()
+            self._give(client_address[0])
 
     def stop_clock(self, request):
         """Called when the request is all in (the engine call that follows has its own time) and from `shutdown_request`; twice is harmless."""

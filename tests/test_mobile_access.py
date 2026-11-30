@@ -3,8 +3,10 @@ import base64
 import hashlib
 import http.client
 import json
+import re
 import shutil
 import socket
+import socketserver
 import ssl
 import stat
 import struct
@@ -467,13 +469,62 @@ def _drip(tls, gap, patience):
 
 
 def _settled(gateway, wait=5):
-    """Whether the slots and every clock are back."""
+    """Whether the slots, every address's count and every clock are back."""
     end = time.monotonic() + wait
     while time.monotonic() < end:
-        if _free_slots(gateway) == 16 and gateway.deadlines == {}:
+        if _free_slots(gateway) == 16 and gateway.held == {} and gateway.deadlines == {}:
             return True
         time.sleep(0.02)
     return False
+
+
+def test_one_address_cannot_hold_every_slot_and_a_phone_at_another_is_still_let_in(phone, monkeypatch):
+    """Scenario: a stranger on the network opens connections and sends a byte of a request now and then, as many as the gateway will take (it has
+    sixteen slots, and no wait of theirs reaches STALL_SECONDS). One address holds eight; its ninth is closed at once, before its handshake is over; a
+    paired phone at another address (told to the gateway as 127.0.0.2: this Mac has no second address to connect from) is answered while the eight
+    are held; and when the time for their requests is up the eight are shut down and every slot and count is back. Before, all sixteen could be held."""
+    _, engine, controller = phone
+    _, paired = _pair(controller)
+    gateway = controller.httpd
+    monkeypatch.setattr(mobile, 'STALL_SECONDS', 1.0)
+    monkeypatch.setattr(mobile, 'REQUEST_SECONDS', 2.0)
+    peer = ['127.0.0.1']
+    accept = gateway.get_request
+
+    def get_request():
+        sock, (_, port) = accept()
+        return sock, (peer[0], port)
+    monkeypatch.setattr(gateway, 'get_request', get_request)
+    stop = threading.Event()
+
+    def drip(tls):
+        while not stop.is_set():
+            try:
+                tls.sendall(b'G')
+            except OSError:
+                return
+            stop.wait(0.3)
+    held = [_tls(controller) for _ in range(mobile.SLOTS_PER_ADDRESS)]
+    drippers = [threading.Thread(target=drip, args=(tls,), daemon=True) for tls in held]
+    for dripper in drippers:
+        dripper.start()
+    try:
+        started = time.monotonic()
+        with pytest.raises(OSError):
+            _tls(controller)
+        assert time.monotonic() - started < 1
+        peer[0] = '127.0.0.2'
+        assert _call(controller, 'GET', '/api/workspace', token=paired['token'])[0] == 200
+        for dripper in drippers:
+            dripper.join(timeout=5)
+        assert not any(dripper.is_alive() for dripper in drippers)
+        assert _settled(gateway)
+        peer[0] = '127.0.0.1'
+        assert _call(controller, 'GET', '/api/workspace', token=paired['token'])[0] == 200
+    finally:
+        stop.set()
+        for tls in held:
+            tls.close()
 
 
 def test_a_connection_that_drips_its_request_is_shut_down_when_the_time_for_it_is_up(phone, monkeypatch, capfd):
@@ -537,6 +588,71 @@ def test_the_clock_stops_when_the_request_has_been_read(phone, monkeypatch):
     assert _call(controller, 'GET', '/api/workspace', token=paired['token']) == (200, {'slow': True})
 
 
+def test_every_way_a_connection_can_end_gives_its_slot_and_its_addresss_count_back(phone, monkeypatch, capfd):
+    """Scenario: connections end by being answered, refused, never beginning TLS, beginning it and stopping, being reset after the handshake or in the
+    middle of a request, by a handler that raises, by a thread that could not start, and by the clock running out. After nine of each (one address
+    may hold eight) all sixteen slots, the address's count and the clocks are back, and a paired phone at the same address is still answered: a
+    count that leaked by one per ending would lock it out for good."""
+    _, engine, controller = phone
+    _, paired = _pair(controller)
+    gateway = controller.httpd
+    port = controller.status()['port']
+    monkeypatch.setattr(mobile, 'STALL_SECONDS', 0.3)
+    monkeypatch.setattr(mobile, 'REQUEST_SECONDS', 0.4)
+    asked = b'GET /api/workspace HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ' + paired['token'].encode() + b'\r\n\r\n'
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("can't start new thread")
+
+    def answered():
+        assert _status_of(_raw(controller, asked)) == 200
+
+    def refused():
+        assert _status_of(_raw(controller, b'GET /api/workspace HTTP/1.1\r\nHost: x\r\n\r\n')) == 401
+
+    def not_tls():
+        with socket.create_connection(('127.0.0.1', port), timeout=5) as sock:
+            sock.sendall(b'hello\r\n')
+
+    def tls_begun_and_stopped():
+        with socket.create_connection(('127.0.0.1', port), timeout=5) as sock:
+            sock.sendall(b'\x16\x03\x01')
+
+    def reset_after_the_handshake():
+        _reset(_tls(controller))
+
+    def reset_in_the_middle_of_a_request():
+        tls = _tls(controller)
+        tls.sendall(b'POST /pair HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{"code')
+        _reset(tls)
+
+    def handler_raises():
+        with monkeypatch.context() as patch:
+            patch.setattr(controller, 'forward', refuse)
+            assert _raw(controller, asked) == b''
+
+    def thread_could_not_start():
+        with monkeypatch.context() as patch:
+            patch.setattr(socketserver.ThreadingMixIn, 'process_request', refuse)
+            with pytest.raises(OSError):
+                _tls(controller)
+
+    def clock_ran_out():
+        tls = _tls(controller)
+        try:
+            assert _drip(tls, 0.1, patience=3) is not None
+        finally:
+            tls.close()
+    endings = [answered, refused, not_tls, tls_begun_and_stopped, reset_after_the_handshake, reset_in_the_middle_of_a_request,
+               handler_raises, thread_could_not_start, clock_ran_out]
+    for end in endings:
+        for _ in range(mobile.SLOTS_PER_ADDRESS + 1):
+            end()
+        assert _settled(gateway), end.__name__
+        assert _status_of(_raw(controller, asked)) == 200, end.__name__
+    capfd.readouterr()
+
+
 def test_a_client_that_goes_away_leaves_nothing_in_the_engines_log(phone, capfd, monkeypatch):
     """Scenario: a stranger finishes TLS and goes away: a reset at once, a reset in the middle of a request line, a record that is not TLS (ten of
     each). `socketserver.handle_error` printed about thirty lines of traceback for every one, so the log grew as fast as they could connect; now a peer
@@ -566,3 +682,13 @@ def test_a_client_that_goes_away_leaves_nothing_in_the_engines_log(phone, capfd,
     printed = capfd.readouterr().err
     assert 'Traceback' in printed and 'RuntimeError: boom' in printed
     assert paired['token'] not in printed and engine.session not in printed
+
+
+def test_the_per_address_cap_leaves_room_for_every_connection_the_installed_client_can_have_open():
+    """The installed client (0.1.0) sends every request, pairing included, through one native executor (ResearchOSPlugin.java), and the gateway
+    speaks one request per connection: at most that many connections from a phone at once, whatever app.js asks for in parallel. A cap that could
+    refuse that would be the gateway refusing its own phone."""
+    source = (Path(__file__).resolve().parents[1] / 'mobile' / 'android' / 'app' / 'src' / 'main' / 'java' / 'dev' / 'researchos' / 'mobile'
+              / 'ResearchOSPlugin.java').read_text()
+    assert re.findall(r'newFixedThreadPool\((\d+)\)', source) == ['2']
+    assert 2 < mobile.SLOTS_PER_ADDRESS < 16
