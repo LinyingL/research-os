@@ -1247,6 +1247,8 @@
     "失败": "Failed",
     "已停止": "Stopped",
     "已中断": "Interrupted",
+    "任务「{task}」：{state}。": "Task “{task}”: {state}.",
+    "{n} 次运行有变化。": "{n} runs changed.",
     "已撤回本次运行": "Undone",
     "越过了限制": "Went out of bounds",
     "部分撤回": "Partly undone",

@@ -786,3 +786,59 @@ def test_the_panel_is_a_labelled_dialog_that_is_not_modal_and_its_title_can_take
     assert re.search(r'<div class="panel-title" id="%s" tabindex="-1"></div>' % label, html)
     assert "inert" not in aside
     assert not [name for name in SCRIPTS[1:] if "panel-title" in _script_text(name) and re.search(r"\.id\s*=\s*[\"']panel-title|id=.panel-title", _script_text(name))]
+
+
+# -- 23.10: what changes is said aloud ------------------------------------------------------------------------------------------
+
+_LOG_ELEMENT = """
+const log = [];
+const mk = (role) => { const attrs = role ? { role } : {}; const node = { className: '', title: '', attrs,
+  setAttribute(k, v) { attrs[k] = String(v); log.push('role=' + v); }, getAttribute(k) { return k in attrs ? attrs[k] : null; } };
+  let text = ''; Object.defineProperty(node, 'textContent', { get() { return text; }, set(v) { text = String(v); log.push('text=' + text); } });
+  return node; };
+global.renderBlockingError = (node, text, err) => { node.textContent = text; };
+"""
+
+
+@pytest.mark.parametrize("helper,args", [("setStatus", ""), ("setFormStatus", "")])
+def test_a_status_line_is_an_alert_for_an_error_and_a_status_otherwise_with_the_role_set_before_the_text(helper, args):
+    """23.10: `role="alert"` for an error, `role="status"` for anything else and for a cleared line, set before the words so the change is
+    the one announced; no `aria-live` on top of the roles."""
+    source = _app_function(f"function {helper}(")
+    assert "aria-live" not in source
+    out = _node(_LOG_ELEMENT + source + """
+const el = mk(null), seen = [];
+for (const [cls, text] of [['', 'saving'], ['err', 'not saved'], ['ok', 'saved'], ['err', 'again'], ['', '']]) {
+  log.length = 0; %s(el, cls, text); seen.push([el.getAttribute('role'), log.slice()]);
+}
+const foreign = mk('heading'); %s(foreign, 'err', 'x');
+const own = mk('status'); %s(own, 'err', 'x');
+console.log(JSON.stringify({ seen, foreign: foreign.getAttribute('role'), own: own.getAttribute('role') }));
+""" % (helper, helper, helper))
+    assert [role for role, _ in out["seen"]] == ["status", "alert", "status", "alert", "status"]
+    for role, log in out["seen"]:
+        assert log.index("role=" + role) < min(i for i, step in enumerate(log) if step.startswith("text="))
+    assert out["foreign"] == "heading" and out["own"] == "alert"
+
+
+def test_the_one_announcer_is_in_the_markup_with_its_role_and_is_hidden_from_the_eye_only():
+    html = APP_HTML.read_text(encoding="utf-8")
+    tag = re.search(r'<div id="announcer"([^>]*)></div>', html).group(1)
+    assert 'role="status"' in tag and 'aria-live="polite"' in tag and 'aria-atomic="true"' in tag and 'class="visually-hidden"' in tag
+    assert len(re.findall(r'id="announcer"', html)) == 1
+    rule = re.search(r"\.visually-hidden\s*\{([^}]*)\}", _styles()["app.html"]).group(1)
+    assert "display" not in rule and "visibility" not in rule
+    assert "clip" in rule and "width: 1px" in rule and "height: 1px" in rule
+
+
+def test_announce_speaks_the_same_words_twice_by_changing_the_text_without_a_timer():
+    out = _node("""
+let sets = [], text = '';
+global.document = { getElementById: (id) => id === 'announcer' ? { get textContent() { return text; }, set textContent(v) { text = v; sets.push(v); } } : null };
+global.setTimeout = () => { throw new Error('no timer'); };
+""" + _app_function("function announce(") + """
+announce('Task A: Failed.'); announce('Task A: Failed.'); announce('Task A: Failed.'); announce('Other.');
+console.log(JSON.stringify(sets));
+""")
+    assert [s.replace("​", "") for s in out] == ["Task A: Failed."] * 3 + ["Other."]
+    assert all(out[i] != out[i + 1] for i in range(len(out) - 1))

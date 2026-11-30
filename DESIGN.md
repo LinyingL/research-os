@@ -9553,3 +9553,19 @@ and one whose stamp changed while it was read are read every time and never kept
 at on every call, as before. The whole answer is not kept: the team's proposals, `can_write`, the tasks and the files change
 with no document's stamp changing. The memory holds 2000 rows, so 500 documents fit; beyond that the least recently used go and
 are read again. Not done: the file list, the tasks and `local_annotations` are read as before. Tests: `tests/test_workspace.py`.
+
+### 23.10 What changes is said aloud
+
+A status line that only changes its words says nothing to VoiceOver: 「正在保存…」 became 「没能保存」 in silence. The helpers that write one
+(`setStatus` and `setFormStatus` in app.html, `status` in workspace.js) now give the element `role="alert"` when the line is an error
+(`err`, with words) and `role="status"` for anything else, a cleared line included, and set the role before the words so the change is the
+one announced. Not both, and no `aria-live` on top: a role already implies it, and an error (8.8) is the one thing worth interrupting for.
+An element that already has another role (a heading, a group) keeps it. Nothing looks different and no focus moves.
+One announcer, `#announcer` (`role="status"`, `aria-live="polite"`, `aria-atomic`, class `visually-hidden`: 1 px and clipped, never
+`display:none`, which silences it), and `announce(text)` in app.html, which changes the text even for the same words twice in a row.
+The run poll of workspace.js keeps run id to state from the last poll and says, once per change, `任务「…」：运行中 / 等你回答 / 已完成 /
+未报告 / 失败 / 已停止 / 已中断 / 越过了限制` (17.9's words; a run that is preparing and then running is one start); several in one poll are one
+announcement, counted when more than three. Not said: anything on the first poll after a load or a project change (no backlog), a
+project the page has since left, a poll that changed nothing. Remaining: `showStatus` of canvas.js and routemap.js write their own lines;
+other `ws-status` lines are drawn once with their words (no helper). Tests: `tests/test_v16_b52_pages_js.py`, `tests/test_workspace_js.py`.
+Not heard with VoiceOver or any screen reader.
