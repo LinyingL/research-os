@@ -688,3 +688,101 @@ def test_a_return_that_opened_nothing_leaves_the_next_panel_with_its_own_return(
     out = run_desk(_case("single"), _RETURN_DECLINED % {"block": block})["extra"]
     assert out["first"] is True and out["afterNull"] == {"subject": "settings", "flag": True}
     assert out["fileFromSettings"] is True and out["fileAfterPromise"] is True and out["fileAfterRefusal"] is True
+
+
+# -- the panel is a labelled dialog and hands the focus on and back (V18, DESIGN 23.5) -----------------------------------
+
+_FOCUS = r"""
+global.window = {};
+const log = [];
+const mkEl = (id, parent) => { const s = new Set(id === "panel" ? ["hidden"] : []);
+  const e = { id, parent: parent || null, isConnected: true, disabled: false, attrs: {}, scrollTop: 0,
+    classList: { add: (c) => s.add(c), remove: (c) => s.delete(c), contains: (c) => s.has(c), toggle: (c, on) => { if (on) s.add(c); else s.delete(c); } },
+    setAttribute(k, v) { e.attrs[k] = String(v); }, addEventListener() {},
+    focus(o) { log.push([id, o]); if (e.isConnected && !e.disabled) document.activeElement = e; },
+    contains(x) { for (let n = x; n; n = n.parent) if (n === e) return true; return false; } };
+  return e; };
+const parts = { panel: mkEl("panel") };
+for (const id of ["panel-back", "panel-backdrop", "panel-body"]) parts[id] = mkEl(id, id === "panel-back" || id === "panel-body" ? parts.panel : null);
+parts["panel-title"] = mkEl("panel-title", parts.panel);
+const field = mkEl("field", parts.panel), outA = mkEl("outA"), outB = mkEl("outB");
+const body = { id: "body" };
+const handlers = {};
+global.document = { activeElement: body, body, getElementById: (id) => parts[id], addEventListener: (type, fn) => { handlers[type] = fn; } };
+global.panel = parts.panel; global.panelBackdrop = parts["panel-backdrop"]; global.panelTitle = parts["panel-title"]; global.panelBody = parts["panel-body"];
+global.state = { panelSubject: null }; global.endPanelResize = () => {};
+let leave = true;
+global.window = { ROWorkspace: { mayLeavePanel: () => leave } }; global.ROWorkspace = window.ROWorkspace;
+%(block)s
+%(esc)s
+const title = parts["panel-title"];
+const open = (subject) => { state.panelSubject = subject; openPanel(); return subject; };
+const at = (e) => document.activeElement === e;
+const reset = () => { closePanel(); document.activeElement = body; log.length = 0; outA.isConnected = true; outB.isConnected = true; outA.disabled = false; };
+const out = {};
+// opened from a control: the title takes the focus (the page does not scroll), and closing gives the control the focus again
+document.activeElement = outA; const first = open({ kind: "settings" });
+out.open = { title: at(title), options: log.length ? log[log.length - 1][1] : null };
+field.focus(); out.sameSubject = (open(first), at(field));                      // drawn again: the focus stays where the researcher is
+open(first); out.sameSubjectBody = at(field);
+closePanel(); out.closed = { panelHidden: panel.classList.contains("hidden"), back: at(outA) };
+// a new subject from a click inside the panel (a link in it, 返回): the title again, the original opener kept
+reset(); document.activeElement = outA; open({ kind: "settings" }); field.focus(); open({ kind: "file", path: "a.csv" });
+out.fromInside = { title: at(title) }; closePanel(); out.fromInside.back = at(outA);
+// a new subject from a click in the page behind: the title, and the new control is the opener
+reset(); document.activeElement = outA; open({ kind: "settings" }); document.activeElement = outB; open({ kind: "file", path: "b.csv" });
+out.fromOutside = { title: at(title) }; closePanel(); out.fromOutside.back = at(outB);
+// a click on a page that holds no focus (the body) forgets the old opener: nothing is invented
+reset(); document.activeElement = outA; open({ kind: "settings" }); document.activeElement = body; open({ kind: "file", path: "c.csv" });
+log.length = 0; closePanel(); out.fromBody = { focusCalls: log.length };
+// the opener is gone, or cannot take the focus: the focus is left alone
+reset(); document.activeElement = outA; open({ kind: "settings" }); outA.isConnected = false; log.length = 0; closePanel();
+out.gone = { focusCalls: log.length };
+reset(); document.activeElement = outA; open({ kind: "settings" }); outA.disabled = true; closePanel(); out.disabled = { focused: at(outA) };
+// opened with nothing focused: nothing to give back
+reset(); open({ kind: "settings" }); log.length = 0; closePanel(); out.noOpener = { focusCalls: log.length };
+// the focus is on another control of the page when the panel closes: not taken from it
+reset(); document.activeElement = outA; open({ kind: "settings" }); document.activeElement = outB; closePanel(); out.elsewhere = { kept: at(outB) };
+// the unsaved-changes guard says no: the panel stays, the focus stays, and the opener is still kept for the close that follows
+reset(); document.activeElement = outA; open({ kind: "settings" }); field.focus(); leave = false; closePanel();
+out.guarded = { open: !panel.classList.contains("hidden"), inField: at(field) }; leave = true; closePanel(); out.guarded.back = at(outA);
+// Esc closes through the same path: the guard and the focus
+reset(); document.activeElement = outA; open({ kind: "settings" }); title.focus(); leave = false; handlers.keydown({ key: "Escape" });
+out.escGuarded = { open: !panel.classList.contains("hidden") }; leave = true; handlers.keydown({ key: "Escape" });
+out.esc = { closed: panel.classList.contains("hidden"), back: at(outA) };
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+@needs_node
+def test_the_panel_moves_the_focus_to_its_title_on_a_new_subject_and_gives_it_back_on_close():
+    """23.5: opened from a control, the panel takes the focus to its title (no scroll); the subject on screen drawn again leaves the
+    focus alone; a new subject from inside keeps the opener, one from the page behind makes the control clicked there the opener;
+    closing gives the focus back to the opener if it is still in the document and can take it, else leaves it alone; the guard of
+    unsaved words and Esc run through the same close."""
+    esc = _app_block('document.addEventListener("keydown", (e) => {\n  if (e.key === "Escape" && !panel', "const FILE_TYPE_RULES")
+    block = _app_block("// -- Panel and 返回 (DESIGN.md 21.8)", "// -- end of panel and 返回")
+    out = _node(_FOCUS % {"block": block, "esc": esc})
+    assert out["open"] == {"title": True, "options": {"preventScroll": True}}
+    assert out["sameSubject"] is True and out["sameSubjectBody"] is True
+    assert out["closed"] == {"panelHidden": True, "back": True}
+    assert out["fromInside"] == {"title": True, "back": True}
+    assert out["fromOutside"] == {"title": True, "back": True}
+    assert out["fromBody"] == {"focusCalls": 0} and out["gone"] == {"focusCalls": 0} and out["noOpener"] == {"focusCalls": 0}
+    assert out["disabled"] == {"focused": False} and out["elsewhere"] == {"kept": True}
+    assert out["guarded"] == {"open": True, "inField": True, "back": True}
+    assert out["escGuarded"] == {"open": True} and out["esc"] == {"closed": True, "back": True}
+
+
+def test_the_panel_is_a_labelled_dialog_that_is_not_modal_and_its_title_can_take_the_focus():
+    """23.5: `role="dialog"`, `aria-modal="false"` (the page behind stays usable) and `aria-labelledby` naming the panel's one title,
+    which is never rebuilt, so the relation holds on every draw; the title can take the focus from a script (`tabindex="-1"`) and
+    is not in the tab order. No `inert`, no trap."""
+    html = APP_HTML.read_text(encoding="utf-8")
+    aside = re.search(r'<aside id="panel"([^>]*)>', html).group(1)
+    assert 'role="dialog"' in aside and 'aria-modal="false"' in aside and "aria-modal=\"true\"" not in html
+    label = re.search(r'aria-labelledby="([^"]+)"', aside).group(1)
+    assert len(re.findall(r'id="%s"' % label, html)) == 1
+    assert re.search(r'<div class="panel-title" id="%s" tabindex="-1"></div>' % label, html)
+    assert "inert" not in aside
+    assert not [name for name in SCRIPTS[1:] if "panel-title" in _script_text(name) and re.search(r"\.id\s*=\s*[\"']panel-title|id=.panel-title", _script_text(name))]

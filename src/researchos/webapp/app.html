@@ -775,6 +775,7 @@ body.panel-resizing, body.panel-resizing * { cursor: col-resize !important; user
 .panel-back { display: block; margin: 0 0 0.35rem; font-size: 0.82rem; }
 .panel-title { font-family: var(--font-sans); font-weight: 600; font-size: 1rem; word-break: normal; }
 .panel-title.path-title { font-family: var(--font-mono); font-weight: normal; font-size: 0.95rem; word-break: break-all; }
+.panel-title:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 .panel-subtitle { font-size: 0.78rem; color: var(--ink-soft); margin-top: 0.25rem; }
 /* 12.11: closed with the word, not a glyph. */
 .panel-close { flex: none; background: none; border: none; font: inherit; font-size: 0.82rem; line-height: 1.4; cursor: pointer; color: var(--ink-soft); padding: 0.1rem 0.2rem; white-space: nowrap; }
@@ -1534,12 +1535,12 @@ body.canvas-mode .notices { margin: 0; padding: 0.75rem 1rem; border-bottom: 1px
 </div>
 
 <div id="panel-backdrop" class="panel-backdrop hidden"></div>
-<aside id="panel" class="panel hidden" aria-hidden="true">
+<aside id="panel" class="panel hidden" role="dialog" aria-modal="false" aria-labelledby="panel-title" aria-hidden="true">
   <div id="panel-resizer" class="panel-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="panel-body" aria-label="调整面板宽度" title="拖动调整宽度，双击恢复默认" data-i18n-attr="aria-label title"></div>
   <div class="panel-head">
     <div class="panel-head-text">
       <button class="panel-back ws-text-link hidden" id="panel-back" type="button" data-i18n>返回</button>
-      <div class="panel-title" id="panel-title"></div>
+      <div class="panel-title" id="panel-title" tabindex="-1"></div>
       <div class="panel-subtitle" id="panel-subtitle"></div>
     </div>
     <button class="panel-close" id="panel-close" type="button" data-i18n>关闭</button>
@@ -3761,6 +3762,14 @@ const endPanelResize = (() => {
 const panelBackLink = document.getElementById("panel-back");
 let panelOn = null;           // the subject the panel last opened for, while it is on screen
 let panelReturning = false;   // 返回 was pressed: the panel it opens was not opened "from" the one it leaves
+// 23.5: the panel is a dialog that is not modal. A subject that takes its place moves the focus to the title; closing gives it back
+// to the control that had it when the panel opened (`panelOpener`), if that is still on the page and can take it.
+let panelOpener = null;
+function panelFocus(el) { if (el && typeof el.focus === "function") el.focus({ preventScroll: true }); }
+function panelFocusAt() {
+  const at = document.activeElement;
+  return { at: at, inside: !!at && !!panel.contains && panel.contains(at), none: !at || at === document.body };
+}
 // The desk's own panels are where the others start (a card or a row opens them, and a way back from a handback leads to the attempt).
 const PANEL_BASE = ["desk-attempt", "desk-proposal"];
 
@@ -3791,6 +3800,9 @@ function syncPanelBack() {
 function openPanel() {
   const subject = state.panelSubject, visible = !panel.classList.contains("hidden"), before = panelOn, returned = panelReturning;
   panelReturning = false;
+  // the same test as the scroll below: the subject on screen drawn again is not a new one
+  const fresh = !(visible && subject && before === subject), focus = panelFocusAt();
+  if (fresh && !focus.inside) panelOpener = focus.none ? null : focus.at;
   if (subject && typeof subject === "object" && !Object.prototype.hasOwnProperty.call(subject, "backTo")) {
     let back = null;
     if (visible && before && before !== subject) {
@@ -3810,11 +3822,14 @@ function openPanel() {
   // its place, and the redraws that do not come through here (a refresh of the records, an attempt's panel read again) keep theirs.
   if (!(visible && subject && before === subject)) panelBody.scrollTop = 0;
   syncPanelBack();
+  if (fresh) panelFocus(panelTitle);
 }
 
 function closePanel() {
   if (window.ROWorkspace && ROWorkspace.mayLeavePanel && !ROWorkspace.mayLeavePanel()) return;
   endPanelResize();
+  const opener = panelOpener, focus = panelFocusAt();
+  panelOpener = null;
   panel.classList.add("hidden");
   panelBackdrop.classList.add("hidden");
   panel.setAttribute("aria-hidden", "true");
@@ -3823,6 +3838,8 @@ function closePanel() {
   panelOn = null;
   panelReturning = false;
   syncPanelBack();
+  // the focus was in the panel (or nowhere): it goes back to the opener; one already on another control of the page is left there
+  if (opener && opener.isConnected && !opener.disabled && (focus.inside || focus.none)) panelFocus(opener);
 }
 
 // One panel at a time (14.3): an opener the frame offers on every screen asks

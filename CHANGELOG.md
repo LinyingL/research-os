@@ -120,6 +120,11 @@
   migration -- outlasts the app window's patience, the page no longer says it
   failed: it says it is not known whether it went through and asks you to
   check first (task V18, DESIGN 23.2).
+- The side panel now announces itself as a dialog named by its title and, for
+  keyboard and VoiceOver users, takes the focus when a new item opens in it
+  and gives it back to the control you came from when it closes; the page
+  behind stays usable and a refresh of the same item does not move the focus
+  (task V18, DESIGN 23.5).
 
 ## 1.0.0 — 2026-10-31
 
