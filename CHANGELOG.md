@@ -6,6 +6,10 @@
   linked tasks, and agent handbacks.
 - Add opt-in, pinned HTTPS phone access and Tailscale remote pairing.
 - Keep project lists responsive while a folder's availability is checked.
+- Close gaps in the phone gateway: a client that stalls in the TLS handshake
+  holds only its own connection (not every later one for five seconds each),
+  and a malformed Content-Length or a request address that is not ASCII is
+  answered with an error and no longer crashes the connection's thread.
 
 ## 1.0.0 — 2026-10-31
 
