@@ -19,6 +19,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -36,8 +37,13 @@ PROTOCOL_VERSION = 2
 PAIR_SECONDS = 600
 BODY_LIMIT = 256 * 1024
 RESPONSE_LIMIT = 8 * 1024 * 1024
-#: How long a client may stall: in the TLS handshake, and between two parts of its request. Each connection has its own thread for both.
+#: How long one socket operation of a connection may wait: the TLS handshake, one read of the request, one write of the answer. It is per
+#: operation, not for the connection: a client that sends a byte every few seconds never trips it, which is what REQUEST_SECONDS is for.
 STALL_SECONDS = 5
+#: The wall-clock time one connection has for its TLS handshake and for reading the whole of its request (a body is at most BODY_LIMIT, and a phone can
+#: be on a poor mobile link). When it has passed the connection is shut down, so its thread ends and its slot comes back. The clock stops once the
+#: request has been read: the engine call that follows has its own 30 s (`Controller.forward`).
+REQUEST_SECONDS = 30
 _TOKEN = re.compile(r'[A-Za-z0-9_-]{32,128}\Z')
 _ID = re.compile(r'[a-f0-9]{32}\Z')
 _HASH = re.compile(r'[a-f0-9]{64}\Z')
@@ -326,6 +332,30 @@ class Controller:
             connection.close()
 
 
+class _Deadline:
+    """The clock of REQUEST_SECONDS on one connection. When it runs out the connection is shut down, so whatever its thread waits on ends. After `cancel`
+    it never touches the socket again (a closed socket's number may be another connection's by then); a shutdown that has begun finishes first."""
+
+    def __init__(self, request):
+        self.request, self.lock, self.live = request, threading.Lock(), True
+        self.timer = threading.Timer(REQUEST_SECONDS, self._expire)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def _expire(self):
+        with self.lock:
+            if self.live:
+                try:
+                    socket.socket.shutdown(self.request, socket.SHUT_RDWR)   # the plain socket's: the SSL socket's own also drops its SSL state, under the reader
+                except OSError:
+                    pass
+
+    def cancel(self):
+        with self.lock:
+            self.live = False
+        self.timer.cancel()
+
+
 class Gateway(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -333,6 +363,7 @@ class Gateway(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], controller: Controller, context: ssl.SSLContext):
         self.controller, self.context = controller, context
         self.slots = threading.BoundedSemaphore(16)
+        self.deadlines: dict[Any, _Deadline] = {}   # the clock of each connection that is being read, by its socket
         super().__init__(address, Handler)
 
     def get_request(self):
@@ -351,21 +382,41 @@ class Gateway(ThreadingHTTPServer):
             request.close()
             return
         try:
+            self.deadlines[request] = _Deadline(request)
             super().process_request(request, client_address)
-        except BaseException:
+        except BaseException:   # no clock or no thread to serve it: the caller shuts the socket down (and with it the clock)
             self.slots.release()
             raise
 
     def process_request_thread(self, request, client_address):
         try:
             try:
-                request.do_handshake()   # under the socket's timeout (get_request): a stalled client holds its own slot for that long and no more
+                # Each wait of the handshake is under the socket's timeout (get_request), STALL_SECONDS; the whole of it, and of the request that
+                # follows, is under the connection's clock, REQUEST_SECONDS: a client that sends a byte every few seconds is let go when it runs out.
+                request.do_handshake()
             except Exception:   # it did not begin TLS, or stopped, or is not what it says: nothing to answer, nothing to log
                 self.shutdown_request(request)
                 return
             super().process_request_thread(request, client_address)
         finally:
             self.slots.release()
+
+    def stop_clock(self, request):
+        """Called when the request is all in (the engine call that follows has its own time) and from `shutdown_request`; twice is harmless."""
+        deadline = self.deadlines.pop(request, None)
+        if deadline:
+            deadline.cancel()
+
+    def shutdown_request(self, request):
+        self.stop_clock(request)   # the clock goes before the socket does, whichever way the connection ends
+        super().shutdown_request(request)
+
+    def handle_error(self, request, client_address):
+        # A peer that went away (reset, closed, timed out, sent what is not TLS) is its own doing, and a stranger could fill the log with it as fast as
+        # it can connect. Any other exception is ours and is printed as before; a traceback names code, not the headers of the request, so no secret.
+        if isinstance(sys.exc_info()[1], (OSError, ssl.SSLError)):
+            return
+        super().handle_error(request, client_address)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -413,6 +464,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError()
                 except (ValueError, UnicodeError, RecursionError) as exc:
                     raise MobileError('The request must be a JSON object', 400) from exc
+            self.server.stop_clock(self.request)   # the whole request is in; the engine call that follows has its own 30 s
             if pairing:
                 self._json(200, controller.pair(value, self.client_address[0]))
             else:
