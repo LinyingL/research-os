@@ -144,6 +144,11 @@
   (verify_failed), and a new file that is still in place after being moved
   away is listed as not moved (move_failed), instead of both being reported
   as done (task V18, DESIGN 23.7).
+- The answer to previewing or doing the undo of an agent run now also names
+  what that undo cannot reach, taken from the run's own before and after
+  pictures: a picture cut at the file limit, files with no copy because they
+  are over 16 MB or the copies reached their budget, and a change in git. The
+  page shows it in a following change (task V18, DESIGN 23.8).
 
 ## 1.0.0 — 2026-10-31
 

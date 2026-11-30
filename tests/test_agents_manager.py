@@ -3171,3 +3171,129 @@ def test_an_interrupted_run_whose_folder_was_away_is_filed_when_it_is_compared_l
     assert stored["check_pending"] is False
     assert stored["filing"] == {"counts": {"record": 0, "output": 0, "work": 1, "cache": 0, "unregistered": 1},
                                 "unregistered": ["loose.py"], "unregistered_more": 0}
+
+
+# -- an undo names what it does not reach (task V18, DESIGN 23.8) ---------------------------------------------------
+
+
+def _both(scene: Scene, run: dict) -> tuple[dict, dict]:
+    """What the plan and then the undo answer for `run`."""
+    plan = scene.manager.revert_plan(scene.root, scene.pid, run["id"])
+    return plan, scene.manager.revert(scene.root, scene.pid, run["id"], by=None)
+
+
+def _edit_pictures(scene: Scene, run: dict, edit) -> None:
+    rd = run_store.run_dir(scene.pid, run["id"])
+    for name in ("before.json", "after.json"):
+        picture = json.loads((rd / name).read_text())
+        edit(name, picture)
+        (rd / name).write_text(json.dumps(picture))
+
+
+def test_v18_uncovered_is_empty_when_nothing_applies(scene: Scene):
+    scene.put("old.txt", "v0\n")
+    run = scene.go([init_step(), {"op": "write", "path": "old.txt", "text": "v1\n"}, finish_step()])
+    plan, result = _both(scene, run)
+    assert plan["uncovered"] == [] and result["uncovered"] == []
+    assert scene.run(run["id"])["revert"]["uncovered"] == []  # kept with the other lists
+
+
+def test_v18_a_file_over_the_copy_limit_is_counted_not_listed_again(scene: Scene, monkeypatch):
+    scene.put("big.txt", "v0 is longer than the limit\n")
+    scene.put("big2.txt", "v0 is longer than the limit too\n")
+    monkeypatch.setattr(snapshot, "COPY_LIMIT", 3)
+    run = scene.go([init_step(), {"op": "write", "path": "big.txt", "text": "v1\n"},
+                    {"op": "write", "path": "big2.txt", "text": "v1\n"}, finish_step()])
+    plan, result = _both(scene, run)
+    expected = [{"kind": "too_large", "count": 2, "limit": 3}]
+    assert plan["uncovered"] == expected and result["uncovered"] == expected
+    assert {"path": "big.txt", "reason": "no_copy"} in result["skipped"]  # the paths are in `skipped`, not repeated
+    assert scene.run(run["id"])["revert"]["uncovered"] == expected
+
+
+def test_v18_copies_that_stopped_at_the_budget_are_named(scene: Scene, monkeypatch):
+    scene.put("a.txt", "aaaaa\n")
+    scene.put("b.txt", "bbbbb\n")
+    monkeypatch.setattr(snapshot, "COPY_BUDGET", 6)  # the first file fills it
+    run = scene.go([init_step(), {"op": "write", "path": "a.txt", "text": "a1\n"},
+                    {"op": "write", "path": "b.txt", "text": "b1\n"}, finish_step()])
+    plan, result = _both(scene, run)
+    assert result["skipped"] == [{"path": "b.txt", "reason": "no_copy"}]
+    expected = [{"kind": "copies_stopped", "count": 1, "budget": 6}]
+    assert plan["uncovered"] == expected and result["uncovered"] == expected
+
+
+def test_v18_a_cut_picture_is_named_with_its_limit(scene: Scene, monkeypatch):
+    for i in range(6):
+        scene.put(f"f{i}.txt", str(i))
+    total = len(snapshot.take(scene.root)["files"])
+    monkeypatch.setattr(snapshot, "FILE_LIMIT", total - 2)
+    run = scene.go([init_step(), {"op": "delete", "path": "f0.txt"}, {"op": "write", "path": "new.txt", "text": "n"},
+                    finish_step()])
+    assert run["snapshot"]["partial"] is True
+    plan, result = _both(scene, run)
+    expected = [{"kind": "picture_incomplete", "limit": total - 2, "pictures": ["before", "after"],
+                 "files": run["snapshot"]["files"]}]
+    assert plan["uncovered"] == expected and result["uncovered"] == expected
+
+
+def test_v18_a_change_in_git_the_pictures_noticed_is_named(scene: Scene):
+    run = scene.go([init_step(), {"op": "write", "path": "new.txt", "text": "n\n"}, finish_step()])
+    marks = {"before.json": {"head": "a1", "branch": "main", "refs": "r1"},
+             "after.json": {"head": "b2", "branch": "main", "refs": "r2"}}
+    _edit_pictures(scene, run, lambda name, picture: picture.__setitem__("git", marks[name]))
+    plan, result = _both(scene, run)
+    expected = [{"kind": "git_changed", "changed": ["head", "refs"]}]
+    assert plan["uncovered"] == expected and result["uncovered"] == expected
+
+
+def test_v18_the_kinds_come_in_a_fixed_order(scene: Scene, monkeypatch):
+    scene.put("big.txt", "v0 is longer than the limit\n")
+    monkeypatch.setattr(snapshot, "COPY_LIMIT", 3)
+    run = scene.go([init_step(), {"op": "write", "path": "big.txt", "text": "v1\n"}, finish_step()])
+    _edit_pictures(scene, run, lambda name, picture: picture.update(
+        partial=True, git={"head": "a" if name == "before.json" else "b", "branch": None, "refs": "r"}))
+    plan, result = _both(scene, run)
+    assert [u["kind"] for u in plan["uncovered"]] == ["picture_incomplete", "too_large", "git_changed"]
+    assert [u["kind"] for u in result["uncovered"]] == ["picture_incomplete", "too_large", "git_changed"]
+
+
+def test_v18_a_picture_without_the_marks_names_nothing_and_does_not_raise(scene: Scene, monkeypatch):
+    scene.put("big.txt", "v0 is longer than the limit\n")
+    monkeypatch.setattr(snapshot, "COPY_LIMIT", 3)
+    run = scene.go([init_step(), {"op": "write", "path": "big.txt", "text": "v1\n"}, finish_step()])
+
+    def old_version(name, picture):  # what a picture of an older version holds: no cut mark, no git, no sizes
+        for key in ("partial", "git", "copied_bytes"):
+            picture.pop(key, None)
+        for entry in picture["files"].values():
+            entry.pop("size", None)
+
+    _edit_pictures(scene, run, old_version)
+    run_store.update_run(scene.pid, run["id"], snapshot={})  # nor the run record's own count
+    plan, result = _both(scene, run)
+    assert plan["uncovered"] == [] and result["uncovered"] == []
+    assert {"path": "big.txt", "reason": "no_copy"} in result["skipped"]
+
+
+def test_v18_naming_what_is_not_reached_walks_and_hashes_nothing(scene: Scene, monkeypatch):
+    scene.put("big.txt", "v0 is longer than the limit\n")
+    scene.put("old.txt", "v0\n")
+    monkeypatch.setattr(snapshot, "COPY_LIMIT", 3)
+    run = scene.go([init_step(), {"op": "write", "path": "big.txt", "text": "v1\n"},
+                    {"op": "write", "path": "old.txt", "text": "v1\n"}, finish_step()])
+    calls: list[str] = []
+
+    def counted(owner, name):
+        real = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *a, **k: (calls.append(name), real(*a, **k))[1])
+
+    for name in ("take", "fingerprint", "large_files", "_hash_and_copy", "_walk_data", "_walk_backups", "_git_files",
+                 "_tree_entry", "git_state"):
+        counted(snapshot, name)
+    counted(os, "walk")  # (stat-level calls are also made by other threads of a full run, so they are not counted)
+    with_it = scene.manager.revert_plan(scene.root, scene.pid, run["id"])
+    with_calls, calls[:] = sorted(calls), []
+    monkeypatch.setattr(manager, "_uncovered", lambda *a, **k: [])
+    without_it = scene.manager.revert_plan(scene.root, scene.pid, run["id"])
+    assert sorted(calls) == with_calls and with_it["uncovered"] != [] and without_it["uncovered"] == []

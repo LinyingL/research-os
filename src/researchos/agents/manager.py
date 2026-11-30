@@ -647,6 +647,45 @@ def _folders_before(before: dict) -> set[str] | None:
     return folders
 
 
+def _uncovered(run: dict, before: dict, after: dict, skipped: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """What this run's undo cannot cover, read from marks the two pictures and the run record already hold (DESIGN 23.8):
+    no folder is walked and no file is read. In this order: `picture_incomplete` (a picture was cut at the file limit:
+    `limit`, `pictures`, `files` where the run recorded it), `copies_stopped` (`count` files with no copy because the
+    copies had reached `budget`), `too_large` (`count` files over the copy `limit`), `git_changed` (`changed`: which of
+    head, branch, refs differ). The counts are of the files listed in `skipped` as `no_copy`; their paths are there. A
+    picture without a mark (an older version's) leaves its kind out."""
+    out: list[dict[str, Any]] = []
+    cut = [name for name, picture in (("before", before), ("after", after)) if picture.get("partial")]
+    if cut:
+        out.append({"kind": "picture_incomplete", "limit": snapshot.FILE_LIMIT, "pictures": cut})
+        files = (run.get("snapshot") or {}).get("files")
+        if isinstance(files, int) and not isinstance(files, bool):
+            out[-1]["files"] = files
+    stopped = large = 0
+    for item in skipped:
+        entry = (before.get("files") or {}).get(item["path"]) or {}
+        size = entry.get("size")
+        if item["reason"] != "no_copy" or entry.get("copied") or not isinstance(size, int) or isinstance(size, bool):
+            continue
+        if entry.get("link") is not None or entry.get("dataless") or entry.get("directory"):
+            continue  # not a file of too many bytes
+        if size > snapshot.COPY_LIMIT:
+            large += 1
+        elif entry.get("sha256"):  # read, within the limit, and still no copy: the budget was used up
+            stopped += 1
+    if stopped:
+        out.append({"kind": "copies_stopped", "count": stopped, "budget": snapshot.COPY_BUDGET})
+    if large:
+        out.append({"kind": "too_large", "count": large, "limit": snapshot.COPY_LIMIT})
+    git_before, git_after = before.get("git"), after.get("git")
+    if "git" in before and "git" in after and not snapshot.git_equal(git_before, git_after):
+        keys = ["head", "branch"] + (["refs"] if git_before and git_after and "refs" in git_before
+                                     and "refs" in git_after else [])
+        out.append({"kind": "git_changed",
+                    "changed": [k for k in keys if (git_before or {}).get(k) != (git_after or {}).get(k)]})
+    return out
+
+
 def _local_time(moment: float | str | None) -> str | None:
     """A time as the person reads it on this Mac: ISO, in local time, to the second (`2026-10-22T10:14:05+02:00`) --
     from a file's modification time (seconds since the epoch) or a run's stored UTC stamp. None when it is none."""
@@ -2171,11 +2210,12 @@ class AgentManager:
     def revert(self, root: Path, project_id: str, run_id: str, *, by: str | None,
                files: list[str] | None = None) -> dict:
         """Undo a finished run (17.6): `{"run": summary, "restored": [rel], "removed": [rel],
-        "skipped": [{"path", "reason"}]}`. `removed` are files the run created, moved into the
+        "skipped": [{"path", "reason"}], "uncovered": [{"kind", ...}]}`. `removed` are files the run created, moved into the
         run's `reverted/` folder; `restored` come back from the before-picture's copies. A file
         that changed after the run, or that has no copy, is left alone and listed in `skipped`
         (`changed_since`, `no_copy`, `in_cloud`, `protected`; `verify_failed` and `move_failed` when the
-        check after a write-back or a move found it not done, 23.7). With `files` only those paths are
+        check after a write-back or a move found it not done, 23.7). `uncovered` names what this run's undo
+        cannot reach, from the pictures' own marks (`_uncovered`, 23.8). With `files` only those paths are
         undone (the checked ones of `revert_plan`, 18.1 item 5); a path that could have been
         undone and was not named is left as it is and listed as `kept`. The run is marked undone
         unless nothing could be; what was left alone is kept as `run["revert"]` and counted in the
@@ -2197,11 +2237,13 @@ class AgentManager:
 
     def revert_plan(self, root: Path, project_id: str, run_id: str) -> dict:
         """What 撤回本次运行 would do now, without doing it (18.1 item 5): `{"run": summary, "restore":
-        [{"path", "time"}], "remove": [{"path", "time"}], "cannot": [{"path", "reason"}]}`. `restore` is the
+        [{"path", "time"}], "remove": [{"path", "time"}], "cannot": [{"path", "reason"}],
+        "uncovered": [{"kind", ...}]}`. `restore` is the
         files put back from the before-picture (changed or deleted ones; a created file that is a deleted one
         renamed is listed under the old name, with `from` the new; the task's done mark is listed as
         `research/tasks.json` with `task`), `remove` the files moved away, `cannot` the files left alone with
-        the reason (`changed_since`, `no_copy`, `in_cloud`, `protected`). `time` is a file's modification time
+        the reason (`changed_since`, `no_copy`, `in_cloud`, `protected`), `uncovered` what the undo cannot reach
+        (`_uncovered`, 23.8). `time` is a file's modification time
         on this Mac, in local time, where it is there; for a file that is gone, and for the done mark, when the
         run ended. Refuses as `revert` does (`reverted`, `later_run`, `not_revertible`, `run_active`, `busy`).
         It only reads: it does not recover the runs a gone engine left active (listing the runs does, and
@@ -2241,7 +2283,8 @@ class AgentManager:
 
         return {"run": self._summary_of(project_id, run),
                 "restore": [item(rel) for rel in sorted(restored)], "remove": [item(rel) for rel in sorted(removed)],
-                "cannot": sorted(skipped, key=lambda s: s["path"])}
+                "cannot": sorted(skipped, key=lambda s: s["path"]),
+                "uncovered": _uncovered(run, before, after, skipped)}
 
     @staticmethod
     def _readable_root(root: Path | str) -> Path:
@@ -2301,7 +2344,8 @@ class AgentManager:
             raise AgentError("busy", f"The project is being written by something else: {exc}") from exc
         except situation.WriteRefused as exc:
             raise AgentError("read_only", str(exc)) from exc
-        result = {"restored": sorted(restored), "removed": sorted(removed), "skipped": skipped}
+        result = {"restored": sorted(restored), "removed": sorted(removed), "skipped": skipped,
+                  "uncovered": _uncovered(run, before, after, skipped)}
         done_something = bool(restored or removed)
         if done_something or not skipped:
             run = run_store.update_run(project_id, run_id, reverted=True, reverted_at=_now(),

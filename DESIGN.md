@@ -4246,6 +4246,15 @@ recorded (23.7); if not, it is listed as skipped with the reason `verify_failed`
 when nothing stands at its place afterwards; if something does, it is skipped with `move_failed`. The reasons are now
 `changed_since`, `no_copy`, `in_cloud`, `protected`, `not_recorded`, `kept`, `verify_failed` and `move_failed`.
 
+(amended, task V18) The answers of `revert_plan` and `revert` (and the `revert` the run keeps) carry `uncovered`, a list of
+`{"kind", ...facts}` for what this run's undo cannot reach (23.8); empty when nothing applies. `picture_incomplete`: `limit`
+(the file limit), `pictures` (`before` and/or `after`, whichever the picture's `partial` mark says was cut), `files` (the
+run's recorded count, where it is); `copies_stopped`: `count` of the `no_copy` files that were read, within the copy limit,
+and given no copy because the copies had reached `budget`; `too_large`: `count` of the `no_copy` files over the copy `limit`;
+`git_changed`: `changed`, which of `head`, `branch`, `refs` differ between the pictures' `git` marks. The paths of the first
+two counted kinds are the `no_copy` entries of `skipped`. What is true of every run (nothing outside the project folder is
+recorded; installed software and downloads) is not repeated here: the page states it before a run starts.
+
 ### 17.7 In a team
 
 - An agent works where the person who started it works: on the PI's Mac in
@@ -9510,3 +9519,18 @@ held (over 16 MB, past the budget, ignored folders) are not restored and are lis
 moving it (17.6) is not read again; mode and times are put back best effort and not compared; and a file changed again after the
 check. The page words neither reason yet (it shows its general 「没有改动这个文件」); a later change does. `revert_plan` cannot
 know either and is unchanged. Tests: `tests/test_agents_manager.py` (`test_v18_*`).
+
+### 23.8 An undo says what it does not reach
+
+An undo used to list the files it left alone and said nothing of what it could never have reached, so a person could take 「undone」
+for 「as before」. The answer of `revert_plan` and `revert` now carries `uncovered` (17.6): the limits that apply to this run,
+named from marks its own pictures already hold. A picture cut at `FILE_LIMIT` (`partial` in `before.json` or `after.json`)
+gives `picture_incomplete`; the `no_copy` files, by their entry in `before.json` (size, hash, no `copied`), give `too_large`
+(over `COPY_LIMIT`) or `copies_stopped` (read, within the limit, the `COPY_BUDGET` used up); the `git` states of the two pictures
+that differ give `git_changed`. Nothing is walked, hashed or opened for it; the function reads the two pictures `revert` and
+`revert_plan` have loaded, the run record and the list of skipped files. A picture of an older version that lacks a mark leaves
+that kind out; nothing is guessed. The `revert` the run keeps holds it too. The page's standing sentence (nothing outside the
+project folder, installed software, downloads) is deliberately not repeated, and the page does not show `uncovered` yet. Not done:
+a change inside a folder that is recorded but not walked (`node_modules`, `.venv`, ...) and one in `.git`'s files beyond the
+states, because the pictures hold no mark that tells; a mark would have to be recorded first. Tests: `tests/test_agents_manager.py`
+(`test_v18_*` on `uncovered`).
