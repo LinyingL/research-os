@@ -685,7 +685,7 @@ def test_a_client_that_goes_away_leaves_nothing_in_the_engines_log(phone, capfd,
 
 
 def test_the_per_address_cap_leaves_room_for_every_connection_the_installed_client_can_have_open():
-    """The installed client (0.1.0) sends every request, pairing included, through one native executor (ResearchOSPlugin.java), and the gateway
+    """The phone client sends every request, pairing included, through one native executor (ResearchOSPlugin.java), and the gateway
     speaks one request per connection: at most that many connections from a phone at once, whatever app.js asks for in parallel. A cap that could
     refuse that would be the gateway refusing its own phone."""
     source = (Path(__file__).resolve().parents[1] / 'mobile' / 'android' / 'app' / 'src' / 'main' / 'java' / 'dev' / 'researchos' / 'mobile'

@@ -45,7 +45,7 @@ STALL_SECONDS = 5
 #: request has been read: the engine call that follows has its own 30 s (`Controller.forward`).
 REQUEST_SECONDS = 30
 #: How many of the gateway's sixteen slots one client address may hold at once, so that a stranger can never take all of them and a phone at another
-#: address still gets in. The installed client (0.1.0) has at most two requests in flight, the two threads of the executor in ResearchOSPlugin.java
+#: address still gets in. The phone client has at most two requests in flight, the two threads of the executor in ResearchOSPlugin.java
 #: that every request goes through, and the gateway speaks one request per connection: eight cannot refuse it.
 SLOTS_PER_ADDRESS = 8
 _TOKEN = re.compile(r'[A-Za-z0-9_-]{32,128}\Z')
