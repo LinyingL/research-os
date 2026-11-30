@@ -9331,4 +9331,5 @@ A connection to the phone gateway has 30 seconds (`REQUEST_SECONDS`) for its TLS
 down when they pass, so its thread ends and its slot (one of the sixteen) comes back. `STALL_SECONDS` (5) still bounds each single
 wait; it is per socket operation and alone let a stranger with no token hold every slot by sending a byte every few seconds. The clock
 stops once the request has been read: the engine call that follows has its own time (`Controller.forward`), and the phone's normal
-requests, which are read in well under a second, never come near the limit. Tests: `tests/test_mobile_access.py`.
+requests, which are read in well under a second, never come near the limit. A peer that goes away (reset, closed, timed out, not TLS)
+leaves nothing in the engine's log, while any other exception is printed as before. Tests: `tests/test_mobile_access.py`.

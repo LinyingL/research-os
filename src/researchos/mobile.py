@@ -19,6 +19,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -409,6 +410,13 @@ class Gateway(ThreadingHTTPServer):
     def shutdown_request(self, request):
         self.stop_clock(request)   # the clock goes before the socket does, whichever way the connection ends
         super().shutdown_request(request)
+
+    def handle_error(self, request, client_address):
+        # A peer that went away (reset, closed, timed out, sent what is not TLS) is its own doing, and a stranger could fill the log with it as fast as
+        # it can connect. Any other exception is ours and is printed as before; a traceback names code, not the headers of the request, so no secret.
+        if isinstance(sys.exc_info()[1], (OSError, ssl.SSLError)):
+            return
+        super().handle_error(request, client_address)
 
 
 class Handler(BaseHTTPRequestHandler):
