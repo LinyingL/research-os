@@ -3299,6 +3299,13 @@ let pollTimer = null; // held so the 停止服务 flow (task V3 phase 4) can sto
 // after which nothing starts the poll again.
 let generationLive = false;
 
+// -- The poll backs off when the engine does not answer (DESIGN.md 23.3) -----
+// One request at a time; each failure in a row lengthens the wait by skipping
+// ticks (the gaps are 2, 4, 8, 16, then 30 seconds); an answer starts over.
+let pollRequesting = false;
+let pollFails = 0;
+let pollSkip = 0;
+
 function startGenerationPoll() {
   if (pollTimer !== null || !generationLive || document.hidden) return;
   pollTimer = setInterval(pollGeneration, REFRESH_POLL_MS);
@@ -3314,6 +3321,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     stopGenerationPoll();
   } else if (pollTimer === null) {
+    pollSkip = 0;  // back in view: ask at once; the failures so far still count
     pollGeneration();
     startGenerationPoll();
   }
@@ -3331,6 +3339,15 @@ function showRefreshingChip() {
 function hideRefreshChip() {
   refreshChip.classList.add("hidden");
   refreshChip.classList.remove("err");
+  refreshChip.title = "";
+}
+
+// 23.3: from the third failed poll in a row. Only where the chip is empty or
+// shows the waiting hint -- never over a rescan or its failure.
+function showUnreachableHint() {
+  if (!refreshChip.classList.contains("hidden") && refreshChip.textContent !== t("正在等待 Research OS…")) return;
+  refreshChip.classList.remove("hidden", "err");
+  refreshChip.textContent = t("暂时连不上 Research OS，正在重试。");
   refreshChip.title = "";
 }
 
@@ -3422,11 +3439,22 @@ async function syncGeneration() {
 
 async function pollGeneration() {
   if (refreshInFlight) return; // never stack refreshes on a slow fetch
+  if (pollRequesting) return; // the last ask has not ended
+  if (pollSkip > 0) { pollSkip -= 1; return; } // backing off after failures
   let status;
+  pollRequesting = true;
   try {
     status = await apiGet("/api/generation");
+    pollFails = 0;
+    pollSkip = 0;
   } catch (err) {
-    return; // transient; retry on the next tick
+    // transient: the next ask comes after 1, 2, 4, 8, then 15 skipped-over ticks (2 s each)
+    pollFails += 1;
+    pollSkip = Math.min(15, 2 ** (pollFails - 1)) - 1;
+    if (pollFails >= 3) showUnreachableHint();
+    return;
+  } finally {
+    pollRequesting = false;
   }
   updateScanChip(status);
   if (lastGeneration === null) {

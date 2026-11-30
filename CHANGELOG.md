@@ -107,6 +107,10 @@
   after two seconds the top bar says the page is waiting. Pushes to GitHub, PDF
   export, team sync, migration and switching projects keep their own time
   (task V18, DESIGN 23.2).
+- When the engine stops answering, the page no longer asks every two seconds
+  and never has two questions out at once: it waits 2, 4, 8, 16 and then 30
+  seconds between tries, and from the third miss the top bar says it cannot
+  reach Research OS and is trying again (task V18, DESIGN 23.3).
 
 ## 1.0.0 — 2026-10-31
 

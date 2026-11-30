@@ -1127,3 +1127,113 @@ def test_the_page_starts_and_stops_its_generation_poll_in_one_place():
     assert html.count("setInterval(pollGeneration") == 1  # startGenerationPoll's
     assert html.count("clearInterval(pollTimer)") == 1  # stopGenerationPoll's
     assert "generationLive = true;\n  startGenerationPoll();\n})();" in html
+
+
+# -- the generation poll backs off when the engine does not answer (task V18, DESIGN 23.3) -------------------------------
+SENTENCE = "暂时连不上 Research OS，正在重试。"
+WAITING = "正在等待 Research OS…"
+
+
+def _backoff(scenario: str) -> dict:
+    """The page's waiting hint, poll start/stop, chip functions and `pollGeneration` over stand-ins; ticks are driven by hand."""
+    source = r"""
+global.t = (s) => s;
+const handlers = [], intervals = [], classes = new Set(["hidden"]);
+global.document = { hidden: false, addEventListener: (k, f) => handlers.push(f) };
+global.setInterval = (f, ms) => { const h = { f, ms, cleared: false }; intervals.push(h); return h; };
+global.clearInterval = (h) => { if (h) h.cleared = true; };
+const refreshChip = { classList: { add: (...c) => c.forEach((x) => classes.add(x)), remove: (...c) => c.forEach((x) => classes.delete(x)),
+  contains: (c) => classes.has(c) }, textContent: "", title: "" };
+const chip = () => [classes.has("hidden"), classes.has("err"), refreshChip.textContent];
+const REFRESH_POLL_MS = 2000, state = {};
+let lastGeneration = null, refreshInFlight = false, pollTimer = null;
+global.updateScanChip = () => {}; global.loadProjects = async () => true;
+global.reloadAllViews = async () => {}; global.refreshCurrentView = async () => {};
+""" + _app_slice("// The top bar's chip says", "// The one place a request to the engine is made") + _app_slice(
+        "// -- The poll rests while the window is hidden (DESIGN.md 18.4 item 3)", "// A panel that follows the record live") \
+        + _app_slice("async function pollGeneration() {", "\n}\n") + r"""
+}
+const asked = []; let behaviour = () => Promise.reject(new Error("down"));
+global.apiGet = (path) => { asked.push(path); return behaviour(); };
+const OK = { generation: 5, refreshing: false, last_error: null }, DOWN = () => Promise.reject(new Error("down"));
+const tick = () => pollGeneration(), sleep0 = () => new Promise((r) => setTimeout(r, 0));
+const ticks = async (n) => { const at = []; for (let i = 1; i <= n; i++) { const b = asked.length; await tick(); if (asked.length > b) at.push(i); } return at; };
+(async () => {
+""" + scenario + "\n})().catch((e) => { console.error(e.stack); process.exitCode = 1; });"
+    result = subprocess.run([NODE, "-"], input=source, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+@needs_node
+def test_v18_a_poll_does_not_start_while_the_one_before_it_has_no_answer_yet():
+    out = _backoff(r"""
+const releases = []; behaviour = () => new Promise((r) => { releases.push(() => r(OK)); });
+const first = pollGeneration();
+for (let i = 0; i < 6; i++) { pollGeneration(); await sleep0(); }
+const during = asked.length;
+releases.forEach((r) => r()); await first; await sleep0();
+behaviour = () => Promise.resolve(OK); await tick();
+console.log(JSON.stringify({ during, after: asked.length }));
+""")
+    assert out == {"during": 1, "after": 2}
+
+
+@needs_node
+def test_v18_failed_polls_come_at_two_four_eight_sixteen_then_thirty_seconds_and_one_answer_restores_the_pace():
+    out = _backoff(r"""
+const at = await ticks(60); behaviour = () => Promise.resolve(OK);
+const ok = (await ticks(40))[0]; const base = asked.length; const restored = [];
+for (let i = 0; i < 4; i++) { await tick(); restored.push(asked.length - base); }
+console.log(JSON.stringify({ at, ok, restored }));
+""")
+    assert out["at"][0] == 1 and [b - a for a, b in zip(out["at"], out["at"][1:])] == [1, 2, 4, 8, 15, 15]  # ticks of 2 s
+    assert out["ok"] == 15 - (60 - out["at"][-1])  # the 30-second pace holds until the engine answers
+    assert out["restored"] == [1, 2, 3, 4]  # then every tick asks again
+
+
+@needs_node
+def test_v18_showing_the_window_again_asks_at_once_and_keeps_the_count_of_failures():
+    out = _backoff(r"""
+generationLive = true; await ticks(20);              // five failures deep: the next ask is 14 ticks away
+const n = asked.length;
+document.hidden = true; for (const f of handlers) await f();
+document.hidden = false; for (const f of handlers) await f(); await sleep0();
+const afterShown = asked.length - n;
+console.log(JSON.stringify({ afterShown, next: (await ticks(16))[0], chip: chip(), live: intervals.filter((h) => !h.cleared).length }));
+""")
+    assert out["afterShown"] == 1 and out["next"] == 15  # at once, and the failures were kept: 30 seconds, not 2
+    assert out["chip"][2] == SENTENCE and out["live"] == 1
+
+
+@needs_node
+def test_v18_the_sentence_comes_on_the_third_failure_replaces_the_waiting_hint_and_is_never_hidden_by_it():
+    out = _backoff(r"""
+const rows = []; waitingChanges(1); const hint = chip();
+for (let f = 0; f < 3; f++) { const b = asked.length; while (asked.length === b) await tick(); rows.push(chip()); }
+waitingChanges(1); const more = chip(); waitingChanges(-1); waitingChanges(-1);
+console.log(JSON.stringify({ hint, rows, more, noneLeft: chip(), failures: asked.length }));
+""")
+    assert out["hint"] == [False, False, WAITING] and out["failures"] == 3
+    assert out["rows"][0][2] == WAITING and out["rows"][1][2] == WAITING  # still the hint after failures 1 and 2
+    assert out["rows"][2] == [False, False, SENTENCE]  # ordinary ochre chip, not .err
+    assert out["more"] == out["noneLeft"] == out["rows"][2]  # the waiting helpers neither cover nor hide it
+
+
+@needs_node
+def test_v18_the_sentence_never_covers_a_rescan_state_and_the_first_answer_takes_it_away():
+    out = _backoff(r"""
+const early = []; for (let i = 0; i < 2; i++) { await tick(); early.push(chip()[2]); }
+updateChipFromStatus({ last_error: "x" }); await ticks(40); const error = chip();
+updateChipFromStatus({ refreshing: true, last_error: null }); await ticks(40); const refreshing = chip();
+hideRefreshChip(); await ticks(40); const said = chip();
+behaviour = () => Promise.resolve(OK); await ticks(40); const cleared = chip();
+behaviour = DOWN; await ticks(40); const again = chip();
+waitingChanges(1); behaviour = () => Promise.resolve(OK); await ticks(40);
+console.log(JSON.stringify({ early, error, refreshing, said, cleared, again, hinted: chip() }));
+""")
+    assert out["early"] == ["", ""]  # failures 1 and 2 say nothing
+    assert out["error"] == [False, True, "重扫失败，最新改动尚未同步"]
+    assert out["refreshing"] == [False, False, "地图有改动，正在重扫…"]
+    assert out["said"][2] == SENTENCE and out["cleared"][0] is True and out["again"][2] == SENTENCE
+    assert out["hinted"] == [False, False, WAITING]  # an answer, with another request still waiting: that request's hint
