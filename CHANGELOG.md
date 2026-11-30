@@ -156,6 +156,9 @@
 - The project home now refreshes without reading every note and report again
   when nothing in them changed; a document edited a moment ago is always read
   fresh (task V18, DESIGN 23.9).
+- VoiceOver now reads status messages as they change, errors at once, and
+  says when an AI agent run starts, waits for you, ends, fails or is stopped
+  (task V18, DESIGN 23.10).
 
 ## 1.0.0 — 2026-10-31
 

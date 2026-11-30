@@ -3961,3 +3961,77 @@ console.log(JSON.stringify({asked,declined,posted:posted.length}));
     for setup, started in (("", 1), (_STALE, 0)):   # the first run of an agent: asked once, plain; not started when the project changed
         first = run(_ASKED + FIRST_RUN.replace("SETUP", setup).replace("confirmQuestions[0]", "asked[0]"))
         assert first["started"] == started and first["question"][1] == {} and first["question"][0].endswith("要继续吗？")
+
+
+# -- DESIGN 23.10: what changes in a run is said aloud ---------------------------------------------------------------------
+
+_ANNOUNCE = ("const said=[];global.announce=s=>said.push(s);"
+             "const poll=async()=>{ if(waiting()) await tick(); else { window.ROWorkspace.resume();await sleepTick();await sleepTick(); } };")
+
+
+def test_the_run_poll_announces_each_state_change_once_with_the_tasks_name_and_the_pages_own_state_words():
+    out = run(_ANNOUNCE + r"""
+const result={};
+for (const [name, from, to] of [['started',null,'running'],['waiting','running','needs_input'],['ended','running','done'],['unreported','running','ended'],
+                                ['failed','running','failed'],['stopped','running','stopped'],['interrupted','running','interrupted']]) {
+  agentsInfo=agentFixture();listed.tasks=[agentTask({text:'Fit the model'})];
+  setRuns(from?[mkRun({task_text:'Fit the model',state:from})]:[]);
+  await window.ROWorkspace.load(root);await sleepTick();
+  const afterLoad=said.length;
+  setRuns([mkRun({task_text:'Fit the model',state:to})]);await poll();
+  const first=said.slice();
+  await poll();
+  result[name]={afterLoad,first,again:said.length-first.length};
+  said.length=0;window.ROWorkspace.reset();
+}
+console.log(JSON.stringify(result));
+""")
+    words = {"started": "运行中", "waiting": "等你回答", "ended": "已完成", "unreported": "未报告", "failed": "失败", "stopped": "已停止",
+             "interrupted": "已中断"}
+    for name, word in words.items():
+        assert out[name] == {"afterLoad": 0, "first": [f"任务「Fit the model」：{word}。"], "again": 0}, name
+
+
+def test_the_run_poll_says_nothing_for_an_unchanged_run_a_run_seen_first_or_another_projects_late_answer():
+    out = run(_ANNOUNCE + r"""
+agentsInfo=agentFixture();listed.tasks=[agentTask()];
+setRuns([mkRun({state:'running'}),mkRun({id:'r-20261021T080000Z-zzzzzz',task_id:'t0',state:'failed'})]);
+await window.ROWorkspace.load(root);await sleepTick();
+const loaded=said.length;
+await tick();const same=said.length;
+const late=deferred();customGet=path=>path==='/api/agents/runs'?late.promise:undefined;
+const n=gets.length;await tick();const asked=gets.slice(n).includes('/api/agents/runs');
+state.currentPath='/projects/other';late.resolve({runs:[mkRun({state:'failed'})],active:null});await sleepTick();await sleepTick();
+console.log(JSON.stringify({loaded,same,asked,other:said.length}));
+""")
+    assert out == {"loaded": 0, "same": 0, "asked": True, "other": 0}
+
+
+def test_several_runs_changing_in_one_poll_are_one_announcement_naming_each_or_only_counted_above_three():
+    out = run(_ANNOUNCE + r"""
+const runs=n=>[...Array(n).keys()].map(i=>mkRun({id:'r-2026102100000'+i+'Z-aaaaaa',task_id:'t'+i,task_text:'Task '+i,state:'running'}));
+agentsInfo=agentFixture();listed.tasks=[agentTask()];
+setRuns(runs(4));await window.ROWorkspace.load(root);await sleepTick();
+setRuns(runs(4).map((r,i)=>Object.assign(r,{state:i<2?'failed':'done'})).slice(0,2));await poll();
+const two=said.slice();said.length=0;window.ROWorkspace.reset();
+setRuns(runs(4));await window.ROWorkspace.load(root);await sleepTick();
+setRuns(runs(4).map(r=>Object.assign(r,{state:'done'})));await poll();
+console.log(JSON.stringify({two,four:said.slice()}));
+""")
+    assert out["two"] == ["2 次运行有变化。 任务「Task 0」：失败。 任务「Task 1」：失败。"]
+    assert out["four"] == ["4 次运行有变化。"]
+
+
+def test_the_run_announcements_are_in_english_when_the_language_is_english():
+    out = run(_ANNOUNCE + r"""
+agentsInfo=agentFixture();listed.tasks=[agentTask({text:'Fit the model'})];
+setRuns([mkRun({task_text:'Fit the model',state:'running'})]);
+await window.ROWorkspace.load(root);await sleepTick();
+setRuns([mkRun({task_text:'Fit the model',state:'needs_input',can_reply:true,question:'Which?'})]);await poll();
+const one=said.slice();said.length=0;
+setRuns([mkRun({task_text:'Fit the model',state:'failed'}),mkRun({id:'r-20261021T091000Z-dddddd',task_id:'t2',task_text:'B',state:'stopped'})]);
+await poll();
+console.log(JSON.stringify({one,two:said.slice()}));
+""", lang="en")
+    assert out["one"] == ["Task “Fit the model”: Waiting for your answer."]
+    assert out["two"] == ["2 runs changed. Task “Fit the model”: Failed. Task “B”: Stopped."]

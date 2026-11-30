@@ -34,6 +34,8 @@
   }
   function status(node, words, kind) {
     if (!node) return;
+    const had = node.getAttribute("role");   // an error is an alert, the rest a status, set before the words (23.10)
+    if (!had || had === "status" || had === "alert") node.setAttribute("role", kind === "err" && words ? "alert" : "status");
     node.textContent = words || "";
     node.className = "ws-status" + (kind ? " " + kind : "");
   }
@@ -100,6 +102,8 @@
   // A task's state (运行中, 等你回答, ...) is the engine's reading of its latest run (21.4): when a run starts, ends or changes
   // state after the first reading of them, `runsMoved` makes `syncRuns` ask the engine again and the rows say the new state.
   let runsSeen = false, runsMoved = false;
+  // 23.10: run id -> state as of the last poll (null until the first one), the one thing kept to say what changed between two polls.
+  let runStates = null;
   let agentUiState = {}, agentBusy = {}, agentNotes = {}, sections = {}, factNodes = {}, wordsNodes = {}, rowControls = {}, rowNodes = {};
   // 任务输出 in a task's row (DESIGN.md 19.6): the place it is drawn in, the removal in progress and the sentence that
   // says it failed, each by task id; and what the person opened, which a redraw keeps (19.12 item 2): { process: the
@@ -160,7 +164,7 @@
     runsInfo = { runs: [], active: null }; details = {}; detailPending = {};
     agentUiState = {}; agentBusy = {}; agentNotes = {}; sections = {}; factNodes = {}; wordsNodes = {}; rowControls = {}; rowNodes = {};
     outputNodes = {}; outputBusy = {}; outputNotes = {}; outputOpen = {};
-    nowData = null; nowRequest += 1; runsSeen = false; runsMoved = false;
+    nowData = null; nowRequest += 1; runsSeen = false; runsMoved = false; runStates = null;
     settingsHost = null; settingsSubject = null; sui = {}; settingsBusy = false; settingsNote = null; settingsInputs = blankInputs(); modelsState = {};
     stopStoreTimer(); storeInfo = null; storeError = null; storeBusy = false; storeNote = null;
   }
@@ -2481,6 +2485,19 @@
     runsInfo = { runs: Array.isArray(fresh && fresh.runs) ? fresh.runs : [], active: (fresh && fresh.active) || null };
     if (runsSeen && runsSig() !== was) runsMoved = true;
     runsSeen = true;
+    sayRunChanges();
+  }
+  // A run that appears or changes state since the last poll is said once, aloud, by the task's name and the state's own words (23.10);
+  // nothing on the first poll, and preparing and running are one state (a run's start is said once).
+  function sayRunChanges() {
+    const was = runStates, now = {}, changed = [];
+    runsInfo.runs.forEach((r) => { now[r.id] = r.state === "preparing" ? "running" : r.state; });
+    runStates = now;
+    if (!was || typeof announce !== "function") return;
+    runsInfo.runs.forEach((r) => {
+      if (was[r.id] !== now[r.id] && STATE_LABELS[now[r.id]]) changed.push(t("任务「{task}」：{state}。", { task: r.task_text || "", state: STATE_LABELS[now[r.id]][0]() }));
+    });
+    if (changed.length) announce((changed.length > 1 ? t("{n} 次运行有变化。", { n: changed.length }) + (changed.length > 3 ? "" : " " + changed.join(" ")) : changed[0]));
   }
   function mergeRun(run) {
     if (!run || !run.id) return;

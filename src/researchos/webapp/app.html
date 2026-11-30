@@ -191,6 +191,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 .hidden { display: none !important; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 
 /* DESIGN.md 12.9 / 12.11: a sidebar and a workspace. The sidebar is the
    paper's own alt tone, separated by one rule; typography carries the
@@ -1490,6 +1491,7 @@ body.canvas-mode .notices { margin: 0; padding: 0.75rem 1rem; border-bottom: 1px
       <span id="project-state" class="project-state hidden" role="status"></span>
       <span id="refresh-chip" class="refresh-chip hidden" role="status"></span>
       <span id="scan-chip" class="scan-chip hidden" role="status" aria-live="polite"></span>
+      <div id="announcer" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
       <button id="new-attempt-btn" class="btn btn-primary new-attempt-btn hidden" type="button" data-i18n>新增尝试</button>
     </header>
     <main id="main">
@@ -4217,7 +4219,9 @@ function panelErrorBoxCn(message, err) {
 function setFormStatus(statusEl, cls, cnText, err) {
   // Product language up front -- the specific sentence when the engine named
   // the cause (a duplicate number, ...) -- and the raw technical message one
-  // click away behind 「详情」 (8.8 "Errors").
+  // click away behind 「详情」 (8.8 "Errors"). The role goes on before the words (23.10): an error is an alert, the rest a status.
+  const had = statusEl.getAttribute("role");
+  if (!had || had === "status" || had === "alert") statusEl.setAttribute("role", (cls === "err" || err) && cnText ? "alert" : "status");
   statusEl.className = "panel-status " + cls;
   if (err) {
     renderBlockingError(statusEl, cnText, err);
@@ -5099,9 +5103,19 @@ function keyId(x) {
 }
 
 function setStatus(el, cls, text, err) {
+  const had = el.getAttribute("role");   // before the words, so the change is the one announced (23.10)
+  if (!had || had === "status" || had === "alert") el.setAttribute("role", (cls === "err" || err) && text ? "alert" : "status");
   el.className = "notice-status" + (cls ? " " + cls : "");
   if (err) renderBlockingError(el, text, err);
   else { el.textContent = text || ""; el.title = ""; }
+}
+
+// The one place the page says what changed to a screen reader (23.10). The same words twice in a row still change the text (a zero-width
+// mark on every second one), so they are spoken again.
+function announce(text) {
+  const box = document.getElementById("announcer");
+  if (!box) return;
+  box.textContent = box.textContent === text ? text + "\u200b" : text;
 }
 
 // What stops a human record before it is even tried (9.10, 9.4): the page
