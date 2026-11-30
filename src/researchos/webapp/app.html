@@ -1697,7 +1697,7 @@ function projectStateOf(err) {
 // -- A request does not wait for ever (DESIGN.md 23.2) -------------------------
 // How long the page waits for the engine, in ms; the engine goes on working
 // either way. `hint` is when the top bar starts to say the page is waiting.
-const API_TIMING = { generation: 8000, poll: 15000, read: 30000, write: 45000, hint: 2000 };
+const API_TIMING = { generation: 8000, poll: 15000, read: 30000, write: 45000, hint: 2000, lost: 5000 };
 
 // The limit of one request, from its path (the query left off) and method; 0
 // is none. No limit where the engine's own work may last longer than any
@@ -1730,13 +1730,25 @@ function apiLimitMs(path, method) {
 
 // What a request that passed its limit throws: the sentence goes where every
 // error's goes (`messageZh`, see blockingErrorText); a write is `unknownOutcome`.
+const WRITE_UNKNOWN_ZH = "Research OS 迟迟没有答复，这次操作有没有做成还不知道。请先核对，再决定要不要重做。";
 function apiTimedOut(path, method) {
   const err = new Error("请求 " + path + " 等了太久，页面不再等待");
   err.timedOut = true;
   if (method === "POST") err.unknownOutcome = true;
   err.messageZh = method === "POST"
-    ? "Research OS 迟迟没有答复，这次操作有没有做成还不知道。请先核对，再决定要不要重做。"
+    ? WRITE_UNKNOWN_ZH
     : "Research OS 迟迟没有答复，请稍后再试。";
+  return err;
+}
+
+// A write whose connection dropped after `lost` ms or more may have been made
+// (the app's window ends any request at 60 s; the engine goes on): the same
+// sentence as a passed limit. Sooner, nothing was started: null (DESIGN.md 23.2).
+function lostWrite(method, started, message) {
+  if (method !== "POST" || Date.now() - started < API_TIMING.lost) return null;
+  const err = new Error(message);
+  err.unknownOutcome = err.lostConnection = true;
+  err.messageZh = WRITE_UNKNOWN_ZH;
   return err;
 }
 
@@ -1782,6 +1794,7 @@ async function apiRequest(path, method, payload) {
 
 async function apiExchange(path, method, payload, signal) {
   let res;
+  const started = Date.now();
   try {
     res = await fetch(path, method === "POST"
       ? {
@@ -1793,9 +1806,16 @@ async function apiExchange(path, method, payload, signal) {
       : { headers: { "Accept": "application/json", "X-ResearchOS-Lang": uiLang() }, signal });
   } catch (err) {
     if (err && err.name === "AbortError") throw err;  // the limit passed
-    throw new Error("请求 " + path + " 时网络出错：" + err.message);
+    const message = "请求 " + path + " 时网络出错：" + err.message;
+    throw lostWrite(method, started, message) || new Error(message);
   }
-  const text = await res.text();
+  let text;
+  try {
+    text = await res.text();
+  } catch (err) {
+    if (err && err.name === "AbortError") throw err;
+    throw lostWrite(method, started, "请求 " + path + " 时网络出错：" + err.message) || err;
+  }
   let body = null;
   if (text) {
     try {

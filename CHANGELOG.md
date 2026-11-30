@@ -116,6 +116,10 @@
   gives up after 10 minutes, and while a draft is made a **Stop waiting** link
   lets you stop at once (the model may still run to the end, but its result is
   not used) (task V18, DESIGN 16.5).
+- When a long step -- a push to GitHub, a PDF export, a team sync, a
+  migration -- outlasts the app window's patience, the page no longer says it
+  failed: it says it is not known whether it went through and asks you to
+  check first (task V18, DESIGN 23.2).
 
 ## 1.0.0 — 2026-10-31
 

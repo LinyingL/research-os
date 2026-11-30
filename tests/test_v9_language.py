@@ -854,6 +854,77 @@ def test_v18_a_body_that_never_finishes_times_out_too():
     assert out["get"]["timedOut"] is True and out["get"]["sentence"] == READ_SENTENCE
 
 
+_LOST_SETUP = """
+  let clock = 0; Date.now = () => clock;
+  const lose = (ms, where) => {
+    const dropped = () => Object.assign(new TypeError('Load failed'), { name: 'TypeError' });
+    fetchBehaviour = where === 'body'
+      ? () => ({ ok: true, status: 200, text: async () => { clock += ms; throw dropped(); } })
+      : () => { clock += ms; throw dropped(); };
+  };
+  const lost = async (p) => { try { await p; return null; } catch (e) { return { unknown: e.unknownOutcome, lost: e.lostConnection,
+    hasZh: 'messageZh' in e, zh: e.messageZh, message: e.message, sentence: blockingErrorText('没能推送到 GitHub', e) }; } };
+"""
+
+
+@needs_node
+def test_v18_a_write_that_loses_its_connection_after_five_seconds_has_an_unknown_outcome():
+    """The Mac app's window ends any request at 60 s while the engine goes on (DESIGN 23.2, amended): a POST whose fetch
+    fails with a network error after >= 5 s says what a passed limit says, keeps the network wording, is sent once."""
+    out = _node(_waiting_script(_LOST_SETUP + """
+      lose(6000); out.err = await lost(apiPost('/api/github/push', { a: 1 })); out.calls = calls;
+    """))
+    err = out["err"]
+    assert (err["unknown"], err["lost"], err["zh"]) == (True, True, WRITE_SENTENCE) and out["calls"] == 1
+    assert err["message"] == "请求 /api/github/push 时网络出错：Load failed"
+
+
+@needs_node
+def test_v18_a_write_that_fails_at_once_keeps_the_callers_framing():
+    """Connection refused (the engine is not running: nothing was started) after < 5 s is today's error, exactly."""
+    out = _node(_waiting_script(_LOST_SETUP + """
+      lose(4999); out.err = await lost(apiPost('/api/github/push', { a: 1 }));
+    """))
+    err = out["err"]
+    assert (err.get("unknown"), err.get("lost"), err["hasZh"]) == (None, None, False)
+    assert err["message"] == "请求 /api/github/push 时网络出错：Load failed" and err["sentence"] == "没能推送到 GitHub"
+
+
+@needs_node
+def test_v18_a_read_that_loses_its_connection_after_five_seconds_is_the_error_it_was():
+    out = _node(_waiting_script(_LOST_SETUP + """
+      lose(60000); out.err = await lost(apiGet('/api/summary'));
+    """))
+    err = out["err"]
+    assert (err.get("unknown"), err.get("lost"), err["hasZh"]) == (None, None, False)
+    assert err["message"] == "请求 /api/summary 时网络出错：Load failed"
+
+
+@needs_node
+def test_v18_pins_a_write_whose_body_read_fails_after_five_seconds_as_unknown_outcome_and_a_quick_one_as_before():
+    """res.text() rejecting was not caught at all (the bare error went out): after >= 5 s a POST now gets the unknown
+    outcome with the network wording; under 5 s, and for a GET, the bare error is thrown as before."""
+    out = _node(_waiting_script(_LOST_SETUP + """
+      lose(6000, 'body'); out.slow = await lost(apiPost('/api/share/sync', {}));
+      lose(10, 'body'); out.quick = await lost(apiPost('/api/share/sync', {}));
+      lose(6000, 'body'); out.get = await lost(apiGet('/api/summary'));
+    """))
+    slow = out["slow"]
+    assert (slow["unknown"], slow["lost"], slow["zh"]) == (True, True, WRITE_SENTENCE)
+    assert slow["message"] == "请求 /api/share/sync 时网络出错：Load failed"
+    for kind in ("quick", "get"):
+        assert (out[kind].get("unknown"), out[kind]["hasZh"], out[kind]["message"]) == (None, False, "Load failed")
+
+
+@needs_node
+def test_v18_the_error_display_shows_the_unknown_outcome_sentence_instead_of_the_negative():
+    out = _node(_waiting_script(_LOST_SETUP + """
+      lose(6000); out.slow = await lost(apiPost('/api/github/push', {}));
+      lose(100); out.quick = await lost(apiPost('/api/github/push', {}));
+    """))
+    assert out["slow"]["sentence"] == WRITE_SENTENCE and out["quick"]["sentence"] == "没能推送到 GitHub"
+
+
 #: path, method -> the limit's class: the table of 23.2. `None` is no limit at all.
 LIMIT_CLASSES = [
     ("/api/generation", "GET", "generation"), ("/api/agents/runs?x=1", "GET", "poll"), ("/api/agents/runs/r-1", "GET", "poll"),

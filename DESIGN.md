@@ -9404,6 +9404,16 @@ run store's deletions, the full comparison of a variable, the project's history,
 to 40 seconds) and their models, and every request that changes the served project (switch, add, create, remove, rename, rescan and
 the others). They keep today's behaviour until they are moved to start-and-ask, as 16.5 did the draft.
 
+(amended, task V18) A write that was out for five seconds or more
+(`API_TIMING.lost`) and then lost its connection, in the fetch or in the
+reading of its answer, is said to have an unknown outcome, with the same
+sentence as a passed limit (`unknownOutcome`, `lostConnection`; the network
+wording stays as `message`, behind 「详情」): the Mac app's window ends any
+request at 60 seconds while the engine goes on, and the page used to say that
+nothing was done. A failure sooner than that keeps the caller's sentence:
+nothing was started. Reads and aborted requests are as they were. The long
+operations above still wait for start-and-ask (16.5) to be watched to their end.
+
 After two seconds of waiting, whichever request it is, the top bar's chip (`#refresh-chip`) says 「正在等待 Research OS…」 in its
 ordinary ochre. It shows only where the chip would be empty: 「地图有改动，正在重扫…」 and 「重扫失败…」 are never covered or erased, and
 the generation poll's "nothing to say" keeps the hint while a request waits. It goes when the last waiting request ends, if it is what
