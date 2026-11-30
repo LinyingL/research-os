@@ -900,6 +900,15 @@ Type colors: 数据集 `--ochre` (raw material), 脚本 `--olive` (the work),
 图表 `--ink` (the product). Clay is **not** a type color — in this app clay
 means "a human did this" or "something is wrong", and we keep it that way.
 
+*Small text reaches 4.5:1 (amended, task V18, 2026-11-30).* Three tokens are
+darker, because small text in them was below the 4.5:1 that WCAG asks for:
+`--olive` #6C7042 to #65693E (on `--olive-soft` 4.11 to 4.55), `--gray` #736F63
+to #69665B (on `--gray-soft` 3.95 to 4.52) and `--ochre` #9A6E1F to #845E1A (on
+`--ochre-soft` 3.57 to 4.58; on `--paper` 4.07 to 5.24). `--clay` is unchanged;
+small text on `--clay-soft` (4.34 in clay) is set in `--ink` (11.97), the
+border and the tint staying clay. `tests/test_v16_presentation.py` reads the
+tokens and holds each pair to 4.5.
+
 *Node states.* Selected: 2px `--clay` border. Hovered: border to
 `--line-strong` at full opacity. Missing on disk (the graph knows it, the
 filesystem does not): dashed border + tag 「文件不存在」 in clay. Orphan

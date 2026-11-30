@@ -15,7 +15,7 @@ import pytest
 from researchos import db, paths
 from researchos.webapp import canvas
 
-from test_v16_clay import _declarations, _script_lines, _scripts
+from test_v16_clay import _all_rules, _declarations, _script_lines, _scripts
 from test_v9_language import APP_HTML, WEBAPP, _app_block, _app_function, _i18n_source, _node, needs_node
 from test_webapp_canvas import A16, A17, A18, STEPS, _canvas, _ingest, _make_pipeline, project  # noqa: F401 -- the pipeline fixture
 from test_webapp_canvas_js import PIPELINE_LINKS, PIPELINE_NODES, _scenario, _view
@@ -128,6 +128,56 @@ def test_the_state_chips_of_a_variable_card_borrow_no_box_from_another_class():
     boxes = {selector for tone in tones if tone for selector in [f".{tone}"] if "border" in _declarations(selector) or "padding" in _declarations(selector)}
     assert boxes == set(), f"a chip's tone is also a bare class that draws a box: {sorted(boxes)}"
     assert _declarations(".var-chip.is-draft")["background"] == "var(--ochre-soft)"
+
+
+def _luminance(colour: str) -> float:
+    """WCAG 2.x relative luminance of a `#RRGGBB` colour."""
+    r, g, b = (int(colour.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(foreground: str, background: str) -> float:
+    high, low = sorted((_luminance(foreground), _luminance(background)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+#: Every (text token, background token) that the page really sets small text in, read from the rules of app.html and workspace.css
+#: (DESIGN.md 8.2, amended task V18). Each must reach 4.5:1, the WCAG minimum for small text.
+TEXT_PAIRS = [
+    ("--olive", "--paper"),        # `.ws-status.ok`, `.var-line.ok`, `.team-done`, `.notice-status.ok` on the page itself
+    ("--gray", "--paper"),         # the LaTeX editor's status bar, group heads, quiet words (`.latex-statusbar`, `.latex-group`)
+    ("--ochre", "--paper"),        # `.truncated-note`, `.var-doc-label`, `.desk-reason`, `.review-count-btn.has` on the page itself
+    ("--olive", "--olive-soft"),   # `.status-label.tone-olive`, `.var-chip.in-use`, `.scan-chip.done`: the tinted word
+    ("--gray", "--gray-soft"),     # `.status-label.tone-gray`, `.var-chip.dead`
+    ("--ochre", "--ochre-soft"),   # `.status-label.tone-ochre`, `.var-chip.is-draft` and `.wait`, `.review-tag`
+    ("--ink", "--clay-soft"),      # what small text on the clay tint is set in, since clay itself is 4.34:1 there
+]
+
+
+def test_small_text_in_olive_gray_and_ochre_reaches_4_5_to_1_on_the_backgrounds_it_sits_on():
+    """DESIGN 8.2 (amended, task V18): the three tokens were darkened because small text in them was below 4.5:1 (olive 4.11, gray
+    3.95 and ochre 3.57 on their own tints). The values are read from `:root` so a lighter one fails here."""
+    root = _declarations(":root")
+    below = {(fg, bg): round(_contrast(root[fg], root[bg]), 2) for fg, bg in TEXT_PAIRS if _contrast(root[fg], root[bg]) < 4.5}
+    assert below == {}, f"small text under 4.5:1: {below}"
+
+
+#: Small text whose rule sits on the clay tint (its own background, or its box's): ink, because clay on `--clay-soft` is 4.34:1.
+CLAY_TINT_TEXT = [(".project-state", "color"), (".state-note .state-note-title", "color"), (".notice.bad .notice-title", "color"),
+                  (".state-note .notice-title", "color"), (".error-box .error-title", "color"), (".cv-status", "color"),
+                  (".cv-notice .cv-notice-title", "color"), (".status-label.tone-clay", "color"), (".var-chip.bad", "color"),
+                  (".cv-frame.tone-clay .cv-frame-title", "fill")]
+
+
+def test_small_text_on_the_clay_tint_is_ink_and_no_rule_sets_clay_text_on_it():
+    """DESIGN 8.2 (amended, task V18): clay is unchanged and its text on `--clay-soft` is below 4.5:1, so that text is ink; the border
+    stays clay. No rule may put `color: var(--clay)` on a `background: var(--clay-soft)` of its own either."""
+    for selector, name in CLAY_TINT_TEXT:
+        assert _declarations(selector)[name] == "var(--ink)", selector
+    both = [head for head, body in _all_rules() if re.search(r"(?<![\w-])color:\s*var\(--clay\)", body)
+            and re.search(r"background(?:-color)?:\s*var\(--clay-soft\)", body)]
+    assert both == []
 
 
 def test_the_kind_label_of_figures_and_claims_has_room_for_the_english_word():

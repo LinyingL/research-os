@@ -159,6 +159,8 @@
 - VoiceOver now reads status messages as they change, errors at once, and
   says when an AI agent run starts, waits for you, ends, fails or is stopped
   (task V18, DESIGN 23.10).
+- Small grey, olive and ochre text is slightly darker so it is easier to
+  read; nothing else about the palette changes (task V18, DESIGN 8.2).
 
 ## 1.0.0 — 2026-10-31
 
