@@ -1694,10 +1694,18 @@ function projectStateOf(err) {
   return (err && err.state && PROJECT_STATES[err.state]) ? err.state : null;
 }
 
-async function apiGet(path) {
+// The one place a request to the engine is made: apiGet and apiPost below
+// only say which kind. `payload` is read for a POST only.
+async function apiRequest(path, method, payload) {
   let res;
   try {
-    res = await fetch(path, { headers: { "Accept": "application/json", "X-ResearchOS-Lang": uiLang() } });
+    res = await fetch(path, method === "POST"
+      ? {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-ResearchOS-Lang": uiLang() },
+        body: JSON.stringify(payload),
+      }
+      : { headers: { "Accept": "application/json", "X-ResearchOS-Lang": uiLang() } });
   } catch (err) {
     throw new Error("请求 " + path + " 时网络出错：" + err.message);
   }
@@ -1713,7 +1721,8 @@ async function apiGet(path) {
   if (!res.ok) {
     const err = apiError(path, res, body);
     // 9.4: the folder moved (or was claimed) under this page -- said once,
-    // above the views, with 「重新打开」, whichever request found it.
+    // above the views, with 「重新打开」, whichever request (a read, or a
+    // write refused for it) found it; the page says so until it is reopened.
     if (err.state === "project_moved" && !state.projectMoved) {
       state.projectMoved = true;
       renderNotices();
@@ -1723,37 +1732,12 @@ async function apiGet(path) {
   return body;
 }
 
+async function apiGet(path) {
+  return apiRequest(path, "GET");
+}
+
 async function apiPost(path, payload) {
-  let res;
-  try {
-    res = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-ResearchOS-Lang": uiLang() },
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    throw new Error("请求 " + path + " 时网络出错：" + err.message);
-  }
-  const text = await res.text();
-  let body = null;
-  if (text) {
-    try {
-      body = JSON.parse(text);
-    } catch (err) {
-      throw new Error("无法把 " + path + " 的响应解析为 JSON：" + err.message);
-    }
-  }
-  if (!res.ok) {
-    const err = apiError(path, res, body);
-    // 9.4: a write refused because the folder moved (or was claimed
-    // elsewhere) under this page -- the page says so until it is reopened.
-    if (err.state === "project_moved" && !state.projectMoved) {
-      state.projectMoved = true;
-      renderNotices();
-    }
-    throw err;
-  }
-  return body;
+  return apiRequest(path, "POST", payload);
 }
 
 function escapeHtml(value) {

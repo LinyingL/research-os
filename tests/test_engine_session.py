@@ -877,11 +877,11 @@ def test_the_page_and_the_engine_say_the_same_words_in_both_languages():
 
 
 def test_the_page_makes_no_request_of_its_own_that_would_skip_the_cookie():
-    """Every write goes through app.html's apiPost (same origin, so the cookie travels); no module opens a
-    request of its own."""
+    """Every write goes through app.html's apiPost (and so its one apiRequest; same origin, so the cookie
+    travels); no module opens a request of its own."""
     for name in ("app.html", "canvas.js", "desk.js", "node.js", "team.js", "routemap.js", "workspace.js", "latex.js"):
         text = (WEBAPP / name).read_text(encoding="utf-8")
         own = len(re.findall(r"\bfetch\(", text)) + len(re.findall(r"XMLHttpRequest|navigator\.sendBeacon", text))
-        assert own == (2 if name == "app.html" else 0), name
+        assert own == (1 if name == "app.html" else 0), name
     src = _app_source()
     assert "credentials" not in src  # the default for a same-origin fetch already sends cookies

@@ -705,18 +705,18 @@ def test_13_3_the_switch_sits_beside_records_and_stop_service():
 @needs_node
 @pytest.mark.parametrize("roi18n, lang", [(None, "zh"), ({"lang": "zh"}, "zh"), ({"lang": "en"}, "en")])
 def test_13_2_every_request_names_the_language(roi18n, lang):
-    """apiGet and apiPost -- the page's only two fetch() calls -- send
+    """apiGet and apiPost -- through apiRequest, the page's only fetch() call -- send
     X-ResearchOS-Lang with ROI18N.lang; Chinese without /i18n.js."""
     html = APP_HTML.read_text(encoding="utf-8")
-    assert len(re.findall(r"\bfetch\(", "\n".join(re.findall(r"<script>(.*?)</script>", html, re.S)))) == 2
+    assert len(re.findall(r"\bfetch\(", "\n".join(re.findall(r"<script>(.*?)</script>", html, re.S)))) == 1
     script = (
         f"global.window = {json.dumps({} if roi18n is None else {'ROI18N': roi18n})};\n"
         "const sent = [];\n"
         "global.fetch = async (path, opts) => { sent.push([path, opts.method || 'GET', opts.headers]);"
         " return { ok: true, status: 200, text: async () => '{}' }; };\n"
         + _app_block("// -- The interface language (DESIGN.md 13.6)", "// -- Small shared state")
-        + _app_function("function apiError(") + _app_function("async function apiGet(")
-        + _app_function("async function apiPost(")
+        + _app_function("function apiError(") + _app_function("async function apiRequest(")
+        + _app_function("async function apiGet(") + _app_function("async function apiPost(")
         + "(async () => { await apiGet('/api/desk'); await apiPost('/api/notes', {a: 1});"
         " process.stdout.write(JSON.stringify(sent)); })();\n"
     )
@@ -734,8 +734,8 @@ def _api_script(call: str, scenarios: str) -> str:
         "global.fetch = async (path, init) => { seen = [path, init]; return reply(); };\n"
         "const answer = (status, text) => () => ({ ok: status >= 200 && status < 300, status, text: async () => text });\n"
         + _app_block("// -- The interface language (DESIGN.md 13.6)", "// -- Small shared state")
-        + _app_function("function apiError(") + _app_function("async function apiGet(")
-        + _app_function("async function apiPost(")
+        + _app_function("function apiError(") + _app_function("async function apiRequest(")
+        + _app_function("async function apiGet(") + _app_function("async function apiPost(")
         + f"const call = (p) => {call};\n"
         "const settle = async (p) => { try { return { value: await call(p) }; }"
         " catch (e) { return { message: e.message, status: e.status, state: e.state, plain: !('status' in e) }; } };\n"
