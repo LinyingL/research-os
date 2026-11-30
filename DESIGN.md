@@ -9403,3 +9403,19 @@ the generation poll's "nothing to say" keeps the hint while a request waits. It 
 the chip shows. Not done: no request is cancelled when the researcher leaves a view or switches project (the engine finishes the work
 anyway, and the page's error paths belong to their view); the generation poll's pace and its failure handling are as they were.
 Tests: `tests/test_v9_language.py` (`test_v18_*`).
+
+### 23.3 The status poll backs off
+
+The page asks `GET /api/generation` every two seconds (`pollGeneration`, the one `setInterval`). It asks one request at a time: a tick
+that finds the last request still without an answer does nothing, so a slow engine is never met with a second, third or fourth request
+(with the 8-second limit of 23.2 up to four used to overlap). When a request fails, whatever the reason, the page counts the failures in
+a row and skips ticks, so that the gaps between asks grow to 2, 4, 8 and 16 seconds and then stay at 30; the interval itself is not
+changed. The first answer ends it: the count and the pace start over at once. When the window comes back after being hidden (18.4
+item 3) the page asks at once and goes on from the failures it had, so an engine that is still silent is asked every 30 seconds.
+
+From the third failure in a row the chip (`#refresh-chip`) says 「暂时连不上 Research OS，正在重试。」, the sentence the writing
+desk's run poll already uses, in the chip's ordinary ochre (21.8: a wait, not an error) and with no number of seconds. It takes the
+place of an empty chip and of the waiting hint of 23.2, never of 「地图有改动，正在重扫…」 or 「重扫失败…」, and the waiting hint does
+not cover it or hide it. The next answer clears it through the chip's usual path (`updateChipFromStatus`), which shows the waiting hint
+again if another request still waits. Not done: the project-state chips (8.10) are not consulted; no request is cancelled; the run
+poll of the writing desk keeps its own pace and wording. Tests: `tests/test_v14_agent_speed.py` (`test_v18_*`).

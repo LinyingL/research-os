@@ -476,6 +476,7 @@ global.SECTION_TITLES = { results: "图表与论断" };
 let lastGeneration = 7;
 let currentView = %(view)s;
 let refreshInFlight = false;
+let pollRequesting = false, pollFails = 0, pollSkip = 0; // the poll's own state (DESIGN 23.3)
 global.markViewsStale = () => { Object.values(views).forEach((v) => { delete v.dataset.loaded; }); };
 global.loadProjects = async () => true;
 global.loadProjectSummary = () => {};
