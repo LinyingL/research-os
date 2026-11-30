@@ -111,6 +111,9 @@
   and never has two questions out at once: it waits 2, 4, 8, 16 and then 30
   seconds between tries, and from the third miss the top bar says it cannot
   reach Research OS and is trying again (task V18, DESIGN 23.3).
+- **Generate draft** no longer waits for ever: the page asks after 2, 2, 4, 4 and 8 seconds and then every 10, puts up with two
+  failed asks in a row, gives up after 10 minutes, and while a draft is made a **Stop waiting** link lets you stop at once
+  (the model may still run to the end, but its result is not used) (task V18, DESIGN 16.5).
 
 ## 1.0.0 — 2026-10-31
 

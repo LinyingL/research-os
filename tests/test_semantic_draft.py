@@ -834,3 +834,95 @@ def test_http_a_blocked_project_refuses_the_draft(tmp_path, fake_model):
         httpd.server_close()
         thread.join(timeout=5)
     assert fake_model.bodies == []
+
+
+# -- cancelling a draft (task V18, DESIGN 16.5 amended) ------------------------------------------------------
+
+
+def test_http_cancelling_a_running_draft_forgets_it_and_the_model_ending_later_leaves_nothing(live, fake_model):
+    base, root = live
+    (root / "run.do").write_text("xtreg y x, fe\n* beta 0.120\n", encoding="utf-8")
+    fake_model.answer({"description": _cell("Fixed effects", ["run.do"]), "result": _cell("beta = 0.12", ["run.do"])})
+    fake_model.gate.clear()
+    try:
+        _status, started = _call(base, "POST", "/api/attempts/draft", {"files": ["run.do"]})
+        draft_id = started["draft"]
+        assert _call(base, "POST", f"/api/attempts/draft/{draft_id}/cancel", {}) == (
+            200, {"draft": draft_id, "state": "cancelled"})
+        status, body = _call(base, "GET", "/api/attempts/draft/" + draft_id)
+        assert (status, body["state"]) == (404, "draft_unknown")
+    finally:
+        fake_model.gate.set()
+    for thread in [t for t in threading.enumerate() if t.name == "draft-" + draft_id[:8]]:
+        thread.join(timeout=10)
+    status, body = _call(base, "GET", "/api/attempts/draft/" + draft_id)
+    assert (status, body["state"]) == (404, "draft_unknown")  # the outcome that came late was not kept
+
+
+def test_a_cancelled_drafts_thread_ends_harmlessly_and_leaves_no_job_behind(tmp_path, monkeypatch, no_llm_env):
+    (tmp_path / "run.py").write_text("xtreg y x, fe", encoding="utf-8")
+    release = threading.Event()
+    monkeypatch.setattr(server, "_draft_from", lambda *a: release.wait(10) and {"fields": {}, "dropped": {}})
+    raised = []
+    monkeypatch.setattr(threading, "excepthook", lambda args: raised.append(args))
+    jobs = server.DraftJobs()
+    started = jobs.start(tmp_path, {"files": ["run.py"]})
+    assert jobs.cancel(tmp_path, started["draft"]) == {"draft": started["draft"], "state": "cancelled"}
+    release.set()
+    for thread in [t for t in threading.enumerate() if t.name == "draft-" + started["draft"][:8]]:
+        thread.join(timeout=10)
+    assert jobs._jobs == {} and raised == []
+
+
+def test_cancelling_an_unknown_id_or_another_projects_draft_is_draft_unknown(tmp_path, monkeypatch, no_llm_env):
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "run.py").write_text("xtreg y x, fe", encoding="utf-8")
+    monkeypatch.setattr(server, "_draft_from", lambda *a: {"fields": {}, "dropped": {}})
+    jobs = server.DraftJobs()
+    started = jobs.start(tmp_path / "a", {"files": ["run.py"]})
+    for root, draft_id in ((tmp_path / "a", "0" * 32), (tmp_path / "b", started["draft"])):
+        with pytest.raises(server.DraftError) as err:
+            jobs.cancel(root, draft_id)
+        assert (err.value.state, err.value.status) == ("draft_unknown", 404)
+    _ended(jobs, tmp_path / "a", started["draft"])  # the refused cancels left it alone
+
+
+def test_cancelling_a_finished_draft_forgets_it_and_a_second_cancel_is_draft_unknown(tmp_path, monkeypatch, no_llm_env):
+    (tmp_path / "run.py").write_text("xtreg y x, fe", encoding="utf-8")
+    monkeypatch.setattr(server, "_draft_from", lambda *a: {"fields": {}, "dropped": {}})
+    jobs = server.DraftJobs()
+    started = jobs.start(tmp_path, {"files": ["run.py"]})
+    _ended(jobs, tmp_path, started["draft"])
+    assert jobs.cancel(tmp_path, started["draft"])["state"] == "cancelled"
+    for call in (jobs.outcome, jobs.cancel):
+        with pytest.raises(server.DraftError) as err:
+            call(tmp_path, started["draft"])
+        assert err.value.state == "draft_unknown"
+
+
+def test_http_the_cancel_route_is_guarded_like_the_draft_route(live, fake_model, tmp_path):
+    base, _root = live
+    path = "/api/attempts/draft/" + "0" * 32 + "/cancel"
+    assert _call(base, "POST", path, {}, {"Origin": "http://evil.example"})[0] == 403  # the origin check, as for the POST
+    status, body = _call(base, "POST", path, {})
+    assert (status, body["state"]) == (404, "draft_unknown")  # a project is served, not blocked: it asks the table
+    blocked_root = tmp_path / "blocked"
+    blocked_root.mkdir()
+    blocked = {"situation": "copy", "answers": ["fork"], "blocked": True}
+    httpd, thread, blocked_base = _serve(served=server.ServedProject(blocked_root, None, blocked=blocked))
+    try:
+        status, body = _call(blocked_base, "POST", path, {})
+        assert (status, body["state"]) == (409, "project_blocked")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+    httpd, thread, empty_base = _serve()
+    try:
+        status, body = _call(empty_base, "POST", path, {})
+        assert (status, body["state"]) == (409, "no_project")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
