@@ -1318,6 +1318,21 @@
     "超出了允许的范围": "Went outside what is allowed",
     "运行之后又改动过": "Changed again after the run",
     "没有运行前的副本": "No copy from before the run",
+    "写回后内容和运行前的副本对不上，没有算作已恢复": "Written back, but it does not match the copy from before the run, so it is not counted as restored",
+    "移走后原处仍有文件，没有算作已移走": "Still in its place after being moved away, so it is not counted as moved",
+    // What an undo cannot reach (DESIGN 23.8).
+    "这次撤回覆盖不到": "What this undo does not cover",
+    "项目里的文件超过 {limit} 个，运行前后的记录不完整，可能有改动没有列在这里。": "More than {limit} files are in the project, so the records from before and after the run are incomplete and some changes may not be listed here.",
+    "{n} 个文件没有留副本：这次运行的副本已经到了 {size} 的上限。": {
+      one: "{n} file has no copy: the copies of this run had reached the {size} limit.",
+      other: "{n} files have no copy: the copies of this run had reached the {size} limit.",
+    },
+    "{n} 个文件超过 {size}，运行前没有留副本，不能恢复（见上面写着「没有运行前的副本」的文件）。": {
+      one: "{n} file is over {size} and had no copy made before the run, so it cannot be restored (see the file marked “No copy from before the run” above).",
+      other: "{n} files are over {size} and had no copy made before the run, so they cannot be restored (see the files marked “No copy from before the run” above).",
+    },
+    "这次运行改了 git 的状态（{what}），撤回不会动 git。": "This run changed git’s state ({what}); undo does not touch git.",
+    "当前提交": "the current commit", "当前分支": "the current branch", "分支或标签": "branches or tags",
     "目录内容未完整记录，无法安全撤回": "The folder was not fully recorded and cannot be safely undone",
     "文件只在云端": "The file is only in the cloud",
     "用 uv 安装的：": "If you installed with uv:",

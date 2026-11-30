@@ -1266,6 +1266,98 @@ console.log(JSON.stringify({words:byClass('ws-agent-note').textContent}));
     assert "data/new.csv 运行之后又改动过" in out["words"] and "big.bin 没有运行前的副本" in out["words"]
 
 
+_UNCOVERED_ALL = [
+    {"kind": "picture_incomplete", "limit": 50000, "pictures": ["before", "after"], "files": 812},
+    {"kind": "copies_stopped", "count": 1, "budget": 1073741824},
+    {"kind": "too_large", "count": 2000, "limit": 16777216},
+    {"kind": "git_changed", "changed": ["head", "refs"]},
+]
+_UNDO_REASONS = [{"path": "big.bin", "reason": "no_copy"}, {"path": "w.csv", "reason": "verify_failed"}, {"path": "n.csv", "reason": "move_failed"}]
+
+
+def _undo_three_places(uncovered, lang="zh"):
+    """The undo's preview, its result right after, and the stored result in the run log, all carrying the same `uncovered`
+    (a list, or None for a result with no such key); what each shows, and where the heading stands against the confirm button."""
+    unc = "undefined" if uncovered is None else json.dumps(uncovered)
+    return run(r"""
+const UNC=__UNC__, REASONS=__REASONS__, T=(s,v)=>window.ROI18N.t(s,v), has=o=>UNC===undefined?o:Object.assign(o,{uncovered:UNC});
+agentsInfo=agentFixture();listed.tasks=[agentTask()];
+const r0=mkRun({state:'done',can_revert:true,changes:2,can_reply:true});
+setRuns([r0]);
+runPlans[r0.id]=has({run:clone(r0),restore:[{path:'a.py',time:'2026-10-21T09:41:12+02:00'}],remove:[],cannot:REASONS});
+customPost=(path)=>path.endsWith('/revert')?has({run:clone(r0),restored:['a.py'],removed:[],skipped:REASONS}):undefined;
+await window.ROWorkspace.load(root);await sleepTick();
+await find(T('撤回本次运行'),byClass('ws-agent')).click();await sleepTick();
+const panel=byClass('ws-agent-undo'), all=panel.all();
+const head=all.findIndex(e=>e.tagName==='H4'&&e.textContent===T('这次撤回覆盖不到')), confirm=all.findIndex(e=>e.tagName==='BUTTON'&&e.textContent===T('确认撤回'));
+const preview={words:panel.textContent,head,confirm,quiet:head<0?null:all[head+1].classList.contains('ws-agent-quiet')};
+await find(T('确认撤回'),panel).click();await sleepTick();
+const note=byClass('ws-agent-note').textContent;
+window.ROWorkspace.reset();
+const r1=mkRun({state:'done',reverted:true,revert_skipped:3,can_reply:true});
+runLogs[r1.id]=Object.assign(clone(r1),{steps:[],steps_total:0,changes:{created:[],modified:[],deleted:[]},violations:[],refusals:[],revert:has({restored:['a.py'],removed:[],skipped:REASONS})});
+setRuns([r1]);listed.tasks=[agentTask()];
+await window.ROWorkspace.load(root);await sleepTick();
+await find(T('运行日志')).click();await sleepTick();
+console.log(JSON.stringify({preview,note,log:byClass('ws-run-details').textContent}));
+""".replace("__UNC__", unc).replace("__REASONS__", json.dumps(_UNDO_REASONS)), lang=lang)
+
+
+def test_the_undo_says_in_all_three_places_what_it_cannot_reach_in_the_engines_order_and_before_the_confirm_button():
+    out = _undo_three_places(_UNCOVERED_ALL)
+    sentences = ["项目里的文件超过 50000 个，运行前后的记录不完整，可能有改动没有列在这里。",
+                 "1 个文件没有留副本：这次运行的副本已经到了 1.0 GB 的上限。",
+                 "2000 个文件超过 16 MB，运行前没有留副本，不能恢复（见上面写着「没有运行前的副本」的文件）。",
+                 "这次运行改了 git 的状态（当前提交、分支或标签），撤回不会动 git。"]
+    for text in (out["preview"]["words"], out["note"], out["log"]):
+        assert "这次撤回覆盖不到" in text
+        assert all(sentence in text for sentence in sentences)
+        assert [text.index(sentence) for sentence in sentences] == sorted(text.index(sentence) for sentence in sentences)
+        # after the existing lists, not before them
+        assert text.index("big.bin") < text.index("这次撤回覆盖不到")
+    # in the preview the heading comes before the confirm button, and its sentence is the quiet kind
+    assert 0 < out["preview"]["head"] < out["preview"]["confirm"] and out["preview"]["quiet"]
+
+
+def test_the_undo_shows_nothing_and_no_heading_for_an_empty_or_missing_uncovered_list():
+    for uncovered in ([], None):
+        out = _undo_three_places(uncovered)
+        for text in (out["preview"]["words"], out["note"], out["log"]):
+            assert "覆盖不到" not in text and "big.bin" in text
+        assert out["preview"]["head"] == -1
+
+
+def test_the_undo_leaves_out_a_kind_it_does_not_know_and_still_shows_the_known_ones():
+    out = _undo_three_places([{"kind": "from_the_future", "count": 3}, {"kind": "git_changed", "changed": ["branch", "other"]}, {"kind": 7}, None])
+    for text in (out["preview"]["words"], out["note"], out["log"]):
+        assert "这次运行改了 git 的状态（当前分支），撤回不会动 git。" in text
+        assert "from_the_future" not in text and "other" not in text
+    only_unknown = _undo_three_places([{"kind": "from_the_future"}])
+    for text in (only_unknown["preview"]["words"], only_unknown["note"], only_unknown["log"]):
+        assert "覆盖不到" not in text   # nothing known to say, so no heading either
+
+
+def test_the_two_new_reasons_read_in_their_own_words_not_the_generic_one_in_all_three_places():
+    out = _undo_three_places([])
+    for text in (out["preview"]["words"], out["note"], out["log"]):
+        assert "w.csv 写回后内容和运行前的副本对不上，没有算作已恢复" in text
+        assert "n.csv 移走后原处仍有文件，没有算作已移走" in text
+        assert "没有改动这个文件" not in text
+
+
+def test_the_undo_reads_in_english_without_chinese_for_what_it_cannot_reach_and_the_two_new_reasons():
+    out = _undo_three_places(_UNCOVERED_ALL, lang="en")
+    for text in (out["preview"]["words"], out["note"], out["log"]):
+        assert "What this undo does not cover" in text
+        assert "More than 50,000 files are in the project, so the records from before and after the run are incomplete and some changes may not be listed here." in text
+        assert "1 file has no copy: the copies of this run had reached the 1.0 GB limit." in text
+        assert "2,000 files are over 16 MB and had no copy made before the run, so they cannot be restored (see the files marked “No copy from before the run” above)." in text
+        assert "This run changed git’s state (the current commit, branches or tags); undo does not touch git." in text
+        assert "w.csv Written back, but it does not match the copy from before the run, so it is not counted as restored" in text
+        assert "n.csv Still in its place after being moved away, so it is not counted as moved" in text
+        assert not re.search(r"[\u4e00-\u9fff]", text)
+
+
 def test_answer_and_send_back_post_the_persons_words_to_the_run():
     out = run(r"""
 agentsInfo=agentFixture();listed.tasks=[agentTask()];

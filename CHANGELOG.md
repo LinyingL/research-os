@@ -149,6 +149,10 @@
   pictures: a picture cut at the file limit, files with no copy because they
   are over 16 MB or the copies reached their budget, and a change in git. The
   page shows it in a following change (task V18, DESIGN 23.8).
+- Undoing a run now says, before you confirm and again in the result and in
+  the run log, what the undo cannot reach, and says plainly when a file was
+  written back but does not match the copy from before the run, or when a new
+  file is still in its place after being moved away (task V18, DESIGN 23.8).
 
 ## 1.0.0 — 2026-10-31
 

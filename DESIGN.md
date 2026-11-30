@@ -9517,7 +9517,7 @@ listed when some were skipped, and not undone, so it can be tried again, when ev
 restored file, of a file of at most 16 MB; moved files cost none, and no folder is walked. Not covered: files the picture never
 held (over 16 MB, past the budget, ignored folders) are not restored and are listed as before; a created file renamed back by
 moving it (17.6) is not read again; mode and times are put back best effort and not compared; and a file changed again after the
-check. The page words neither reason yet (it shows its general 「没有改动这个文件」); a later change does. `revert_plan` cannot
+check. The page words them 「写回后内容和运行前的副本对不上，没有算作已恢复」 and 「移走后原处仍有文件，没有算作已移走」. `revert_plan` cannot
 know either and is unchanged. Tests: `tests/test_agents_manager.py` (`test_v18_*`).
 
 ### 23.8 An undo says what it does not reach
@@ -9530,7 +9530,12 @@ gives `picture_incomplete`; the `no_copy` files, by their entry in `before.json`
 that differ give `git_changed`. Nothing is walked, hashed or opened for it; the function reads the two pictures `revert` and
 `revert_plan` have loaded, the run record and the list of skipped files. A picture of an older version that lacks a mark leaves
 that kind out; nothing is guessed. The `revert` the run keeps holds it too. The page's standing sentence (nothing outside the
-project folder, installed software, downloads) is deliberately not repeated, and the page does not show `uncovered` yet. Not done:
+project folder, installed software, downloads) is deliberately not repeated. The page shows `uncovered` in the three
+places that show an undo's result (task V18): the preview, above 确认撤回 so it is read before the undo is confirmed; the note
+right after the undo; and the stored result in the run log. It is one quiet block after the existing lists under the heading
+「这次撤回覆盖不到」, one sentence for each kind in the engine's order, with sizes and counts as the page writes them elsewhere
+(13.5); an empty or missing list (a result of an older version) shows nothing, no heading either, and a kind the page does
+not know is left out, never shown as its code. Not done:
 a change inside a folder that is recorded but not walked (`node_modules`, `.venv`, ...) and one in `.git`'s files beyond the
 states, because the pictures hold no mark that tells; a mark would have to be recorded first. Tests: `tests/test_agents_manager.py`
 (`test_v18_*` on `uncovered`).
