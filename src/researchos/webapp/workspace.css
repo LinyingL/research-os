@@ -24,14 +24,14 @@
    open document (above it when the window is narrow). */
 .ws-plan { margin: 0 0 2rem; padding: 0 0 1.2rem; border-bottom: 1px solid var(--line-strong); }
 .ws-plan-title { font-family: var(--font-serif); font-size: 1.1rem; font-weight: normal; margin: 0 0 .7rem; }
-.ws-plan-lead { max-width: 46rem; overflow-wrap: anywhere; font-size: .92rem; line-height: 1.85; }
+.ws-plan-lead { max-width: 46rem; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.85; }
 .ws-plan-lead p, .ws-plan-lead blockquote { white-space: pre-wrap; margin: 0 0 .4rem; }
 .ws-plan-lead h1, .ws-plan-lead h2, .ws-plan-lead h3 { font-family: var(--font-serif); font-weight: normal; line-height: 1.5; margin: 0 0 .4rem; font-size: 1.1rem; }
 .ws-plan-lead ul, .ws-plan-lead ol { margin: 0 0 .4rem; }
 .ws-plan-lead .ws-empty { margin: 0; }
 .ws-plan-more > .res-draft-summary { font-size: .8rem; padding: .25rem 0; gap: .45rem; color: var(--ink-soft); width: max-content; }
 .ws-plan-more[open] > .res-draft-summary .res-chevron { transform: rotate(90deg); }
-.ws-plan-dirty { color: var(--ink-soft); font-size: .76rem; }
+.ws-plan-dirty { color: var(--ink-soft); font-size: .75rem; }
 .ws-plan-body { padding-top: .5rem; }
 .ws-plan-body .ws-kind:empty { display: none; }
 .ws-editor-header > .ws-actions { margin-left: auto; }
@@ -39,21 +39,21 @@
 .ws-columns { display: grid; grid-template-columns: minmax(15rem, 24rem) minmax(24rem, 1fr); gap: 1.65rem; }
 .ws-documents { border-right: 1px solid var(--line); padding-right: 1rem; min-width: 0; }
 .ws-document-group { margin: 0 0 1.5rem; }
-.ws-group-title { margin: 0 0 .6rem; color: var(--ink-soft); font-weight: 500; font-size: .76rem; }
+.ws-group-title { margin: 0 0 .6rem; color: var(--ink-soft); font-weight: 500; font-size: .75rem; }
 /* A row is a title and, apart from it, a quiet date; the title wraps in its own column and is never cut (21.4). The open one
    is told by ink and weight (21.8), not the clay of a problem. */
 .ws-document-row { display: flex; align-items: baseline; gap: .6rem; margin: .1rem 0; border-left: 2px solid transparent; }
 .ws-document-row:hover { background: var(--paper-alt); }
 .ws-document-row.current { border-left-color: var(--ink); background: var(--paper-alt); }
 .ws-document-row.current .ws-document { font-weight: 600; }
-.ws-document { appearance: none; display: block; flex: 1 1 auto; min-width: 0; padding: .45rem .3rem .45rem .55rem; background: transparent; border: 0; text-align: left; color: var(--ink); font: inherit; font-size: .84rem; line-height: 1.55; cursor: pointer; overflow-wrap: anywhere; }
+.ws-document { appearance: none; display: block; flex: 1 1 auto; min-width: 0; padding: .45rem .3rem .45rem .55rem; background: transparent; border: 0; text-align: left; color: var(--ink); font: inherit; font-size: .85rem; line-height: 1.55; cursor: pointer; overflow-wrap: anywhere; }
 .ws-document-date { flex: none; padding-right: .55rem; color: var(--ink-soft); font-size: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ws-document-attempt { margin: 1rem 0 .15rem; padding-left: .55rem; font-size: .76rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.ws-document-attempt { margin: 1rem 0 .15rem; padding-left: .55rem; font-size: .75rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .ws-document-attempt:first-of-type { margin-top: 0; }
-.ws-empty { color: var(--ink-soft); font-size: .78rem; line-height: 1.7; margin: .3rem 0 .7rem; }
+.ws-empty { color: var(--ink-soft); font-size: .8rem; line-height: 1.7; margin: .3rem 0 .7rem; }
 .ws-document-slot, .ws-editor-host { min-width: 0; }
 .ws-editor-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; border-bottom: 1px solid var(--line); padding-bottom: .7rem; }
-.ws-kind { font-size: .76rem; color: var(--ink-soft); }
+.ws-kind { font-size: .75rem; color: var(--ink-soft); }
 .ws-title-input { display: block; width: 100%; box-sizing: border-box; border: none; background: transparent; padding: 1.15rem 0 .8rem; margin: 0; color: var(--ink); font-family: var(--font-serif); font-size: 1.55rem; outline-offset: 3px; }
 .ws-title-input:focus { outline: 1px solid var(--line-strong); }
 .ws-writing { display: block; width: 100%; min-height: 340px; resize: vertical; box-sizing: border-box; border: 1px solid var(--line); background: transparent; color: var(--ink); padding: 1rem; font-family: var(--font-sans); font-size: .95rem; line-height: 1.95; tab-size: 2; }
@@ -73,7 +73,7 @@
 .ws-table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; margin: .8rem 0; font-size: .85rem; }
 .ws-table th, .ws-table td { padding: .35rem .7rem; border: 1px solid var(--line); text-align: left; }
 .ws-table th { background: var(--paper-alt); font-weight: 500; }
-.ws-attachments { margin: .2rem 0 .8rem; font-size: .78rem; }
+.ws-attachments { margin: .2rem 0 .8rem; font-size: .8rem; }
 .ws-attachments summary { cursor: pointer; color: var(--ink-soft); }
 /* DESIGN.md 12.13 (18.2): the two disclosures of 项目首页 draw the quiet line chevron, not the browser's triangle;
    the summary keeps the size of the line it sits in, and the chevron turns when it is open. */
@@ -88,12 +88,12 @@
 .ws-conflict-actions { display: flex; gap: .5rem; margin-top: .5rem; }
 .ws-document-footer { padding-top: .6rem; display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
 .ws-document-footer p { width: 100%; }
-.ws-readonly { color: var(--ochre); border: 1px solid var(--line); padding: .7rem; font-size: .84rem; }
+.ws-readonly { color: var(--ochre); border: 1px solid var(--line); padding: .7rem; font-size: .85rem; }
 .ws-tasks { border-top: 1px solid var(--line-strong); margin-top: 2.1rem; padding-top: 1rem; }
 .ws-task-title { font-family: var(--font-serif); font-size: 1.1rem; font-weight: normal; margin: 0; }
 .ws-task-group { font-size: .8rem; font-weight: 600; color: var(--ink); margin: 1rem 0 0; padding-bottom: .15rem; }
 .ws-task-group:first-child { margin-top: .4rem; }
-.ws-task { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem 0; border-bottom: 1px solid var(--line); font-size: .86rem; }
+.ws-task { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem 0; border-bottom: 1px solid var(--line); font-size: .85rem; }
 .ws-task > input { width: auto; margin: .35rem 0 0; accent-color: var(--olive); }
 .ws-task-details { min-width: 0; flex: 1; }
 .ws-task-details > .ws-task-summary { align-items: flex-start; padding: 0; font-size: inherit; gap: .45rem; }
@@ -115,7 +115,7 @@
 .ws-task .btn { padding-top: .1rem; padding-bottom: .1rem; }
 .ws-task-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .65rem; padding-top: 1rem; }
 .ws-field { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
-.ws-field-label { color: var(--ink-soft); font-size: .76rem; }
+.ws-field-label { color: var(--ink-soft); font-size: .75rem; }
 /* 21.4: the attempt, then the task on a line of its own (several lines, growing with what is typed, then scrolling), then the rest */
 .ws-task-form > .ws-field-attempt { flex: 0 1 28rem; }
 .ws-task-form > .ws-field-text { flex: 1 1 100%; }
@@ -158,10 +158,10 @@
 .ws-agent-meta { color: var(--ink-soft); font-size: .75rem; }
 .ws-agent-meta.bad { color: var(--clay); }
 .ws-agent-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.ws-agent-question { margin: 0; padding-left: .8rem; border-left: 2px solid var(--ink); font-size: .84rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-agent-question { margin: 0; padding-left: .8rem; border-left: 2px solid var(--ink); font-size: .85rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ws-agent-oob { margin: 0; color: var(--clay); font-size: .8rem; }
 .ws-agent .status-label.oob { font-weight: 600; box-shadow: inset 0 0 0 1px var(--clay); }
-.ws-agent-quiet { margin: .3rem 0; color: var(--ink-soft); font-size: .76rem; line-height: 1.7; }
+.ws-agent-quiet { margin: .3rem 0; color: var(--ink-soft); font-size: .75rem; line-height: 1.7; }
 .ws-agent-note .ws-status, .ws-agent-error .ws-status { margin: .1rem 0; }
 .ws-agent-reply { display: flex; flex-direction: column; gap: .45rem; max-width: 560px; }
 .ws-agent-reply .form-textarea { min-height: 4.5em; box-sizing: border-box; }
@@ -170,15 +170,15 @@
 .ws-undo-list { max-height: 16rem; overflow: auto; }
 .ws-undo-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .6rem; padding: .08rem 0; cursor: pointer; overflow-wrap: anywhere; }
 .ws-undo-row input { flex: none; margin: 0; align-self: center; }
-.ws-agent-more { font-size: .76rem; color: var(--ink-soft); }
+.ws-agent-more { font-size: .75rem; color: var(--ink-soft); }
 .ws-agent-more summary { cursor: pointer; }
 .ws-agent-more .ws-code { margin: .4rem 0; max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; }
 .ws-run-details { border-left: 1px solid var(--line-strong); padding-left: .8rem; margin-top: .2rem; display: flex; flex-direction: column; gap: .7rem; font-size: .8rem; }
-.ws-run-heading { margin: 0 0 .25rem; font-size: .76rem; font-weight: 500; color: var(--ink-soft); }
+.ws-run-heading { margin: 0 0 .25rem; font-size: .75rem; font-weight: 500; color: var(--ink-soft); }
 .ws-run-group.ws-oob .ws-run-heading, .ws-run-group.ws-oob li { color: var(--clay); }
 .ws-agent-files { list-style: none; margin: 0; padding: 0; }
 .ws-agent-files li { padding: .08rem 0; overflow-wrap: anywhere; }
-.ws-agent-files code, .ws-step-text.mono, .ws-install-cmd { font-family: var(--font-mono); font-size: .76rem; }
+.ws-agent-files code, .ws-step-text.mono, .ws-install-cmd { font-family: var(--font-mono); font-size: .75rem; }
 .ws-steps { list-style: none; margin: 0; padding: 0; }
 .ws-step { display: flex; gap: .7rem; padding: .12rem 0; align-items: baseline; }
 .ws-step-kind { flex: 0 0 3.2rem; color: var(--ink-soft); font-size: .75rem; }
@@ -188,7 +188,7 @@
 .ws-agent-settings { margin: .8rem 0 1.2rem; padding: .9rem 1rem; background: var(--paper-alt); display: flex; flex-direction: column; gap: .8rem; }
 .ws-agent-heading { margin: 0; font-family: var(--font-serif); font-size: 1rem; font-weight: normal; }
 .ws-runner, .ws-agent-list { display: flex; flex-direction: column; gap: .35rem; }
-.ws-runner-name { margin: 0; font-size: .82rem; font-weight: 500; }
+.ws-runner-name { margin: 0; font-size: .8rem; font-weight: 500; }
 .ws-runner-head { margin: 0; display: flex; flex-wrap: wrap; gap: .3rem .7rem; align-items: baseline; }
 .ws-runner > .ws-output-path { margin-top: -.15rem; }
 .ws-agent-add { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
@@ -197,7 +197,7 @@
 .ws-agent-add .ws-field .form-input { flex: 0 0 auto; width: 100%; min-width: 0; box-sizing: border-box; }
 .ws-agent-add .ws-field { flex: 1 1 12rem; }
 .ws-agent-add .btn { margin-bottom: .1rem; }
-.ws-agent-item { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; padding: .2rem 0; border-bottom: 1px solid var(--line); font-size: .84rem; }
+.ws-agent-item { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; padding: .2rem 0; border-bottom: 1px solid var(--line); font-size: .85rem; }
 .ws-agent-item .btn { margin-left: auto; }
 .ws-agent-item .ws-field { margin: 0; min-width: 8rem; }
 .ws-agent-effort { flex: 0 1 10rem; }
@@ -217,7 +217,7 @@
 /* 任务输出 in a task's row (DESIGN.md 19.6, 12.11): the registered files by kind, then the new files nobody registered and
    the work folder, in the same quiet lines as the run's. */
 .ws-outputs { margin-top: .6rem; display: flex; flex-direction: column; gap: .3rem; font-size: .8rem; }
-.ws-outputs-title { margin: 0; font-size: .76rem; font-weight: 500; color: var(--ink-soft); }
+.ws-outputs-title { margin: 0; font-size: .75rem; font-weight: 500; color: var(--ink-soft); }
 .ws-outputs-kind { margin: .2rem 0 0; display: flex; align-items: baseline; gap: .5rem; font-size: .8rem; }
 .ws-outputs-files { list-style: none; margin: 0; padding: 0; }
 .ws-outputs-process > .ws-outputs-files { padding-left: 1.2rem; }
@@ -233,22 +233,22 @@
 /* 运行占用的空间 (DESIGN.md 19.8, 12.11): the sizes in the AI agent area as a two-column list of words and numbers, then
    the runs that hold files an undo moved away, each with its own button. */
 .ws-store-body { display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; }
-.ws-store-rows { display: grid; grid-template-columns: max-content max-content; gap: .15rem 1.4rem; font-size: .82rem; }
+.ws-store-rows { display: grid; grid-template-columns: max-content max-content; gap: .15rem 1.4rem; font-size: .8rem; }
 .ws-store-row { display: contents; }
 .ws-store-size { font-variant-numeric: tabular-nums; }
 .ws-store-runs { list-style: none; margin: 0; padding: 0; width: 100%; }
-.ws-store-run { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .7rem; padding: .25rem 0; border-bottom: 1px solid var(--line); font-size: .82rem; }
+.ws-store-run { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .7rem; padding: .25rem 0; border-bottom: 1px solid var(--line); font-size: .8rem; }
 .ws-store-task { min-width: 0; overflow-wrap: anywhere; }
 .ws-store-run .btn { margin-left: auto; }
 
 /* 补登记以往运行的文件 (DESIGN.md 19.5, 12.11): the review list in the side panel, grouped by task (a disclosure that
    collapses) and by run; a file is a box, its path and a select of its kind. A long group scrolls inside itself. */
 .ws-backfill { display: flex; flex-direction: column; gap: .5rem; font-size: .8rem; }
-.ws-backfill-run { margin: .5rem 0 .2rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .6rem; font-size: .76rem; color: var(--ink-soft); }
+.ws-backfill-run { margin: .5rem 0 .2rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .6rem; font-size: .75rem; color: var(--ink-soft); }
 .ws-backfill-file { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .6rem; }
 .ws-backfill-file .ws-undo-row { flex: 1 1 16rem; }
-.ws-backfill-file select { flex: none; width: auto; max-width: 100%; font-size: .76rem; padding: .1rem .3rem; }
-.ws-backfill-total { margin: 0; color: var(--ink-soft); font-size: .76rem; }
+.ws-backfill-file select { flex: none; width: auto; max-width: 100%; font-size: .75rem; padding: .1rem .3rem; }
+.ws-backfill-total { margin: 0; color: var(--ink-soft); font-size: .75rem; }
 .ws-backfill-offer { margin-top: 1.2rem; }
 /* 21.1: 把这些任务归入尝试…, the groups proposed for the tasks that belong to no attempt, in the side panel. */
 .ws-task-list > .btn { margin: .15rem 0 .1rem; }
@@ -261,18 +261,18 @@
 .ws-group-head .form-input { width: 100%; box-sizing: border-box; }
 .ws-group-tasks { list-style: none; margin: 0; padding: 0; }
 .ws-group-task { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .6rem; padding: .25rem 0; border-bottom: 1px solid var(--line); }
-.ws-group-task-n { flex: none; font-family: var(--font-mono); font-size: .76rem; color: var(--ink-soft); }
+.ws-group-task-n { flex: none; font-family: var(--font-mono); font-size: .75rem; color: var(--ink-soft); }
 .ws-group-task-text { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-.ws-group-task select, .ws-group .ws-agent-actions select { flex: none; width: auto; max-width: 14rem; font-size: .76rem; padding: .1rem .3rem; }
+.ws-group-task select, .ws-group .ws-agent-actions select { flex: none; width: auto; max-width: 14rem; font-size: .75rem; padding: .1rem .3rem; }
 .ws-group-done { border-top: 1px solid var(--line); padding-top: .4rem; }
 
-.ws-research-record { border-top: 1px solid var(--line); padding-top: .7rem; margin-top: .9rem; font-size: .84rem; }
+.ws-research-record { border-top: 1px solid var(--line); padding-top: .7rem; margin-top: .9rem; font-size: .85rem; }
 .ws-research-record > summary { cursor: pointer; color: var(--ink-soft); }
 .ws-research-record > .res-draft-summary { padding: .2rem 0; gap: .45rem; }
 .ws-research-record[open] > .res-draft-summary .res-chevron { transform: rotate(90deg); }
 .ws-research-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; margin: .8rem 0; }
 .ws-research-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 4rem; }
-.ws-research-value h3, .ws-research-group h3 { font-size: .78rem; font-weight: 500; color: var(--ink-soft); margin: .7rem 0 .35rem; }
+.ws-research-value h3, .ws-research-group h3 { font-size: .8rem; font-weight: 500; color: var(--ink-soft); margin: .7rem 0 .35rem; }
 .ws-research-value p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .ws-research-link { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .35rem 0; }
 .ws-research-link .ws-file-link { overflow-wrap: anywhere; text-align: left; min-width: 0; }
@@ -282,16 +282,16 @@
 .ws-related-records { margin: 1rem 0; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 4px; }
 .ws-related-records > h3 { margin: 0 0 .7rem; color: var(--ink-soft); font-size: .8rem; font-weight: 500; }
 .ws-related-record + .ws-related-record { margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
-.ws-related-record p { margin: .3rem 0; font-size: .82rem; overflow-wrap: anywhere; }
+.ws-related-record p { margin: .3rem 0; font-size: .8rem; overflow-wrap: anywhere; }
 .ws-research-purpose { color: var(--ink-soft); }
 
 /* 21.2: 交回, a handback in the side panel -- the headline, the key numbers each with its file, what is undone, what the
    researcher must decide, the agent's suggestion, the outputs by kind, the report folded, the run log. Ink and weight
    mark what to read first; the clay is for a number its file does not hold (21.8). */
-.ws-hb { display: flex; flex-direction: column; gap: .9rem; font-size: .84rem; }
+.ws-hb { display: flex; flex-direction: column; gap: .9rem; font-size: .85rem; }
 .ws-hb-headline { margin: 0; font-size: 1rem; line-height: 1.6; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .ws-hb-part { display: flex; flex-direction: column; gap: .35rem; border-top: 1px solid var(--line); padding-top: .6rem; }
-.ws-hb-title { margin: 0; font-size: .76rem; font-weight: 500; color: var(--ink-soft); }
+.ws-hb-title { margin: 0; font-size: .75rem; font-weight: 500; color: var(--ink-soft); }
 .ws-hb-text { margin: 0; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ws-hb-numbers, .ws-hb-decide { list-style: none; margin: 0; padding: 0; }
 .ws-hb-decide li { padding: .15rem 0; line-height: 1.7; overflow-wrap: anywhere; }
@@ -324,18 +324,18 @@
 .ws-now-title { font-family: var(--font-serif); font-size: 1.1rem; font-weight: normal; margin: 0 0 .9rem; }
 .ws-now-parts { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 2rem; align-items: start; }
 .ws-now-part { min-width: 0; }
-.ws-now-heading { font-size: .76rem; font-weight: 600; color: var(--ink-soft); margin: 0 0 .5rem; }
+.ws-now-heading { font-size: .75rem; font-weight: 600; color: var(--ink-soft); margin: 0 0 .5rem; }
 .ws-now-none { margin: .2rem 0 0; }
 .ws-now-cards { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .ws-now-card { padding: .6rem 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; }
 .ws-now-open { appearance: none; background: transparent; border: 0; padding: 0; text-align: left; font: inherit; font-size: .9rem; font-weight: 600; color: var(--ink); cursor: pointer; display: flex; gap: .5rem; overflow-wrap: anywhere; }
 .ws-now-open:hover .ws-now-name { text-decoration: underline; }
 .ws-now-num { flex: none; }
-.ws-now-meta { display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: baseline; font-size: .76rem; color: var(--ink-soft); }
+.ws-now-meta { display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: baseline; font-size: .75rem; color: var(--ink-soft); }
 .ws-now-work { display: flex; flex-wrap: wrap; gap: .2rem .8rem; align-items: baseline; font-size: .8rem; }
 .ws-now-look, .ws-now-line { appearance: none; background: transparent; border: 0; padding: 0; font: inherit; text-align: left; color: var(--ink); cursor: pointer; }
 .ws-now-look { font-weight: 600; }
-.ws-now-line { font-size: .84rem; color: var(--ink-soft); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ws-now-line { font-size: .85rem; color: var(--ink-soft); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ws-now-look:hover, .ws-now-line:hover { text-decoration: underline; }
 .ws-now-needs .desk-list { margin: 0; }
 @media (max-width: 1000px) {
@@ -359,11 +359,11 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 .latex-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: .5rem; }
 .latex-main > :not(.latex-editor) { width: 100%; max-width: var(--latex-measure); margin-inline: auto; }
 .latex-editor { flex: 1; min-width: 0; min-height: 12rem; position: relative; border: 1px solid var(--line); background: var(--paper); }
-.latex-statusbar { display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; font-size: .76rem; color: var(--gray); }
+.latex-statusbar { display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; font-size: .75rem; color: var(--gray); }
 .latex-save-state.is-unsaved { color: var(--ink-soft); }
 .latex-editor .cm-editor { height: 100%; }
 .latex-editor .cm-editor.cm-focused { outline: 1px solid var(--line-strong); }
-.latex-editor .cm-scroller { font-family: var(--font-mono); font-size: .86rem; line-height: 1.7; }
+.latex-editor .cm-scroller { font-family: var(--font-mono); font-size: .85rem; line-height: 1.7; }
 .latex-editor .cm-content { padding: .8rem 0; caret-color: var(--ink); }
 .latex-editor .cm-line { position: relative; padding: 0 2.4rem 0 1rem; }
 /* 22.1 like Word (B3b; B1 of 22.12: no code is ever shown): running text in the sans, headings in the serif; formulas by
@@ -376,7 +376,7 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 .latex-word .latex-hnum { margin-right: .6em; user-select: none; }
 .latex-word .latex-hnum.latex-hnum-tight { margin-right: 0; }
 .latex-b { font-weight: 600; } .latex-i { font-style: italic; } .latex-u { text-decoration: underline; }
-.latex-chip { font-family: var(--font-sans); font-size: .78rem; color: var(--ink-soft); background: var(--paper-alt); border: 1px solid var(--line); border-radius: 3px; padding: 0 .3em; }
+.latex-chip { font-family: var(--font-sans); font-size: .8rem; color: var(--ink-soft); background: var(--paper-alt); border: 1px solid var(--line); border-radius: 3px; padding: 0 .3em; }
 /* a formula wider than the column scrolls inside its own line, never past the column (as KaTeX's own advice) */
 .latex-math-display { display: block; text-align: center; margin: .2rem 0; overflow-x: auto; overflow-y: hidden; }
 /* an equation's number follows it: KaTeX sets it at the right edge, over the formula's last characters when the column is
@@ -387,7 +387,7 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 .latex-editor .cm-line.latex-li-1 { padding-left: 2.2rem; } .latex-editor .cm-line.latex-li-2 { padding-left: 3.4rem; }
 .latex-editor .cm-line.latex-li-3 { padding-left: 4.6rem; } .latex-editor .cm-line.latex-li-4 { padding-left: 5.8rem; }
 .latex-preamble { display: flex; align-items: center; width: 100%; padding: .1rem 1rem; background: none; border: 0; text-align: left; font-family: var(--font-sans); font-size: .8rem; color: var(--ink-soft); cursor: pointer; }
-.latex-include { margin-left: .6rem; font-family: var(--font-sans); font-size: .78rem; color: var(--ink-soft); }
+.latex-include { margin-left: .6rem; font-family: var(--font-sans); font-size: .8rem; color: var(--ink-soft); }
 /* 22.2, 22.7: a found passage dotted in ink, one 待复核 in ochre; the count of its files quiet, in the margin */
 .latex-passage { text-decoration: underline dotted var(--ink); text-underline-offset: 3px; cursor: pointer; }
 .latex-passage.latex-wait { text-decoration-color: var(--ochre); }
@@ -395,7 +395,7 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 .latex-link-button { position: absolute; z-index: 5; }
 /* the right column stays at the top while the text scrolls (the text scrolls in its own box); it narrows before the
    page would scroll sideways at the window's 900 px */
-.latex-side { flex: none; width: clamp(14rem, 100% - 28rem, 19rem); min-width: 0; align-self: flex-start; position: sticky; top: 0; max-height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: .9rem; font-size: .86rem; padding-left: 1.2rem; border-left: 1px solid var(--line); }
+.latex-side { flex: none; width: clamp(14rem, 100% - 28rem, 19rem); min-width: 0; align-self: flex-start; position: sticky; top: 0; max-height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: .9rem; font-size: .85rem; padding-left: 1.2rem; border-left: 1px solid var(--line); }
 .latex-side > p { margin: 0; }
 .latex-side-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .6rem; }
 .latex-side-title { margin: 0; font-size: .95rem; }
@@ -406,14 +406,14 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 /* a chosen file and its 移除, a file and its state: set apart as the export line's words are */
 .latex-picked li, .latex-files li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .9rem; }
 .latex-results { width: 100%; display: flex; flex-direction: column; align-items: flex-start; max-height: 14rem; overflow: auto; }
-.latex-group { margin-top: .3rem; font-size: .76rem; color: var(--gray); }
+.latex-group { margin-top: .3rem; font-size: .75rem; color: var(--gray); }
 .latex-result { border: 0; background: none; padding: .1rem 0; text-align: left; color: var(--ink); cursor: pointer; font-size: .8rem; }
 .latex-result:hover { text-decoration: underline; }
 .latex-candidate { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; }
 .latex-counts { margin: 0; }
 .latex-excerpt { color: var(--ink-soft); }
 /* 导出 PDF (DESIGN.md 22.4, 22.7): a failed export in clay, a character the fonts lack in ochre, the rest ink */
-.latex-export { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; font-size: .86rem; }
+.latex-export { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; font-size: .85rem; }
 .latex-export:empty, .latex-export-result:empty { display: none; }
 .latex-export-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .9rem; margin: 0; }
 .latex-engine { width: auto; padding: .1rem .3rem; font-size: .8rem; }
@@ -426,20 +426,20 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 /* 22.11: 新建文稿's form under the page's sentence; its three kinds side by side. */
 .latex-new > .latex-new-kinds { flex: 1 1 100%; }
 .latex-new-kinds .ws-field-label { display: block; margin-bottom: .3rem; }
-.latex-new-kind { display: inline-flex; align-items: baseline; gap: .3rem; margin-right: .9rem; font-size: .86rem; }
+.latex-new-kind { display: inline-flex; align-items: baseline; gap: .3rem; margin-right: .9rem; font-size: .85rem; }
 /* 22.12: 格式与插入 at the top of the editor's right column -- two word tabs, quiet groups with small headings, the
    tools as small quiet buttons whose pressed state is an ink edge on the paper; a picker inside it. Nothing in the column
    is wider than it (review, 22.7): a select or a field wraps or shrinks, a file name breaks anywhere. */
 .latex-format { width: 100%; display: flex; flex-direction: column; gap: .7rem; padding-bottom: .9rem; border-bottom: 1px solid var(--line); }
 .latex-tabs { display: flex; gap: 1rem; border-bottom: 1px solid var(--line); }
-.latex-tab { font: inherit; font-size: .86rem; background: none; border: 0; border-bottom: 2px solid transparent; padding: .2rem 0; margin-bottom: -1px; color: var(--ink-soft); cursor: pointer; }
+.latex-tab { font: inherit; font-size: .85rem; background: none; border: 0; border-bottom: 2px solid transparent; padding: .2rem 0; margin-bottom: -1px; color: var(--ink-soft); cursor: pointer; }
 .latex-tab.is-on { color: var(--ink); border-bottom-color: var(--ink); }
 .latex-tab-pane { display: flex; flex-direction: column; gap: .7rem; }
 .latex-format-group + .latex-format-group { border-top: 1px solid var(--line); padding-top: .7rem; }
 .latex-format-group { display: flex; flex-direction: column; gap: .35rem; }
 .latex-format-title { margin: 0; font-size: .75rem; font-weight: 600; color: var(--gray); }
 .latex-format-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .4rem; }
-.latex-format-label { font-size: .76rem; color: var(--ink-soft); white-space: nowrap; }
+.latex-format-label { font-size: .75rem; color: var(--ink-soft); white-space: nowrap; }
 .latex-format-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem .3rem; max-width: 100%; min-width: 0; }
 .latex-side .latex-format-select { width: auto; max-width: 100%; min-width: 0; padding: .1rem .3rem; font-size: .8rem; }
 .latex-format, .latex-layout-item, .latex-picker { max-width: 100%; min-width: 0; box-sizing: border-box; }
@@ -470,7 +470,7 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 .latex-layout-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
 .latex-layout-head p { margin: 0; }
 .latex-layout-item { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; }
-.latex-layout-note { margin: 0; font-size: .76rem; }
+.latex-layout-note { margin: 0; font-size: .75rem; }
 .latex-editor .cm-content.latex-word { line-height: calc(1.8 * var(--latex-stretch, 1)); }
 /* 22.12 B: like Word, a page -- the text a centred column of a page's measure on the paper, the desk's tone around it,
    generous padding, the body at 1rem; 显示代码 keeps the full-width code. Headings in the serif with space above. */
@@ -478,7 +478,7 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 .latex-editor .cm-content.latex-word { flex: 1 1 auto; box-sizing: border-box; max-width: var(--latex-measure); margin: 0 auto; min-height: 100%;
   padding: 2.4rem clamp(.4rem, 3vw, 2.4rem) 4rem; background: var(--paper); border-inline: 1px solid var(--line); font-size: 1rem; }
 .latex-editor .cm-content.latex-word .cm-line.latex-hline { padding-top: 1.1rem; }
-.latex-h1 { font-size: 1.5rem; } .latex-h2 { font-size: 1.3rem; } .latex-h3 { font-size: 1.12rem; }
+.latex-h1 { font-size: 1.5rem; } .latex-h2 { font-size: 1.3rem; } .latex-h3 { font-size: 1.1rem; }
 .latex-sf { font-family: var(--font-sans); } .latex-rm { font-family: var(--font-serif); } .latex-tt { font-family: var(--font-mono); font-size: .9em; }
 .latex-f-song { font-family: var(--font-serif); } .latex-f-hei { font-family: var(--font-sans); }
 .latex-f-kai { font-family: "Kaiti SC", STKaiti, KaiTi, var(--font-serif); }
@@ -491,7 +491,7 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 .latex-title-date { margin-top: .25rem; font-size: .9rem; color: var(--ink-soft); }
 .latex-title-none { font-size: .9rem; color: var(--gray); }
 .latex-title-and { display: inline-block; width: 2em; }
-.latex-abstract-head { padding: .6rem 1rem .2rem; text-align: center; font-family: var(--font-sans); font-size: .78rem; font-weight: 600; letter-spacing: .08em; font-variant: small-caps; color: var(--ink-soft); }
+.latex-abstract-head { padding: .6rem 1rem .2rem; text-align: center; font-family: var(--font-sans); font-size: .8rem; font-weight: 600; letter-spacing: .08em; font-variant: small-caps; color: var(--ink-soft); }
 .latex-abstract-end { height: .6rem; }
 .latex-editor .cm-content.latex-word .cm-line.latex-abstract-line { padding-left: 2.6rem; padding-right: 3.4rem; font-size: .94em; }
 .latex-table-preview, .latex-figure-preview { padding: .6rem 1rem; overflow-x: auto; text-align: center; line-height: 1.5; }
@@ -505,7 +505,7 @@ body.canvas-mode #view-latex { flex: 1; min-height: 0; display: flex; flex-direc
 .latex-table tr.latex-rule-below-heavy > td { border-bottom: 2px solid var(--ink); } .latex-table tr.latex-rule-below-light > td { border-bottom: 1px solid var(--line-strong); }
 .latex-graphic { display: inline-flex; align-items: center; gap: .5rem; vertical-align: middle; font-family: var(--font-sans); color: var(--ink-soft); }
 div.latex-graphic { display: flex; flex-direction: column; margin: .2rem 0; }
-.latex-graphic-name { font-family: var(--font-sans); font-size: .76rem; color: var(--gray); }   /* quiet words, never code (B2) */
+.latex-graphic-name { font-family: var(--font-sans); font-size: .75rem; color: var(--gray); }   /* quiet words, never code (B2) */
 .latex-graphic-thumb { max-width: 100%; max-height: 14rem; object-fit: contain; background: var(--paper); border: 1px solid var(--line); }
 span.latex-graphic .latex-graphic-thumb { max-height: 4rem; }
 .latex-graphic-thumb.latex-thumb-loading { visibility: hidden; border-color: transparent; }
@@ -515,7 +515,7 @@ span.latex-graphic .latex-graphic-thumb { max-height: 4rem; }
    column as a switch (aria-pressed), words with an ink edge when on, never a glyph; what is hidden is replaced by quiet
    words, chips and blocks in the palette's tokens. */
 .latex-switch-row { display: flex; align-items: center; gap: .5rem; }
-.latex-switch { font: inherit; font-size: .84rem; color: var(--ink-soft); background: var(--paper); border: 1px solid var(--line-strong); border-radius: 3px; padding: .15rem .6rem; cursor: pointer; }
+.latex-switch { font: inherit; font-size: .85rem; color: var(--ink-soft); background: var(--paper); border: 1px solid var(--line-strong); border-radius: 3px; padding: .15rem .6rem; cursor: pointer; }
 .latex-switch[aria-pressed="true"] { color: var(--ink); border-color: var(--ink); }
 /* disabled (a file the edit view cannot show): gray words on no fill, a faint edge -- as the right column's disabled
    buttons (22.12 R); still pressed, it says so in aria-pressed and in the sentence under it */
@@ -526,16 +526,16 @@ span.latex-graphic .latex-graphic-thumb { max-height: 4rem; }
 .latex-code-why, .latex-context p { margin: 0; }
 .latex-context { display: flex; flex-direction: column; gap: .3rem; width: 100%; }
 .latex-note { display: flex; flex-direction: column; gap: .3rem; width: 100%; }
-.latex-note-text { min-height: 4rem; resize: vertical; font: inherit; font-size: .84rem; }
+.latex-note-text { min-height: 4rem; resize: vertical; font: inherit; font-size: .85rem; }
 .latex-chip-unit, .latex-chip-url { font-style: normal; }
 .latex-chip-block { display: block; margin: .3rem 1rem; padding: .3rem .6rem; text-align: center; }
-.latex-math-tag { font-family: var(--font-sans); font-size: .78rem; color: var(--gray); border: 1px dashed var(--line-strong); border-radius: 3px; padding: 0 .3em; }
+.latex-math-tag { font-family: var(--font-sans); font-size: .8rem; color: var(--gray); border: 1px dashed var(--line-strong); border-radius: 3px; padding: 0 .3em; }
 div.latex-math-tag { display: block; width: fit-content; margin: .2rem auto; }
 .latex-note-mark { font-family: var(--font-sans); font-size: .75em; color: var(--ink-soft); cursor: pointer; padding: 0 .1em; }
-.latex-line-mark { display: flex; align-items: center; gap: .6rem; padding: .3rem 1rem; font-family: var(--font-sans); font-size: .76rem; color: var(--gray); }
+.latex-line-mark { display: flex; align-items: center; gap: .6rem; padding: .3rem 1rem; font-family: var(--font-sans); font-size: .75rem; color: var(--gray); }
 .latex-line-mark::after { content: ""; flex: 1; border-top: 1px dashed var(--line); }
 .latex-preamble-block .latex-preamble { cursor: pointer; }
-.latex-verbatim { font-family: var(--font-mono); font-size: .82rem; color: var(--ink); }
+.latex-verbatim { font-family: var(--font-mono); font-size: .8rem; color: var(--ink); }
 pre.latex-verbatim { margin: .3rem 1rem; padding: .4rem .6rem; background: var(--paper-alt); white-space: pre-wrap; }
 .latex-br { display: block; height: 0; }
 .latex-figure-part { display: inline; }   /* its images a block of their own, 「图 N：」 in the caption's line */
@@ -549,7 +549,7 @@ pre.latex-verbatim { margin: .3rem 1rem; padding: .4rem .6rem; background: var(-
 .latex-env-head { display: block; font-family: var(--font-sans); font-size: .8rem; font-weight: 600; color: var(--ink-soft); }
 span.latex-abstract-head { display: block; }
 .latex-term { font-weight: 600; margin-right: .3em; }
-.latex-short { font-family: var(--font-sans); font-size: .76rem; font-weight: 400; color: var(--gray); margin-left: .5em; }
+.latex-short { font-family: var(--font-sans); font-size: .75rem; font-weight: 400; color: var(--gray); margin-left: .5em; }
 .latex-sc { font-variant: small-caps; } .latex-sup { vertical-align: super; font-size: .75em; } .latex-sub { vertical-align: sub; font-size: .75em; }
 .latex-boxed { border: 1px solid var(--line-strong); padding: 0 .2em; } .latex-strike { text-decoration: line-through; }
 /* 22.12 B2 (the researcher, 2026-11-14: "我觉得很简陋…还需要优化UI"): the page polished. A paragraph's first line follows
@@ -573,7 +573,7 @@ span.latex-abstract-head { display: block; }
 .latex-word .latex-after-float * { text-indent: 0; }
 .latex-editor .cm-content.latex-word .latex-env-head, .latex-editor .cm-content.latex-word span.latex-abstract-head,
 .latex-editor .cm-content.latex-word span.latex-math-display { display: inline-block; width: 100%; vertical-align: top; }
-.latex-editor .cm-content.latex-word .latex-env-head { padding-top: .3rem; font-size: .84rem; color: var(--ink); }
+.latex-editor .cm-content.latex-word .latex-env-head { padding-top: .3rem; font-size: .85rem; color: var(--ink); }
 .latex-editor .cm-content.latex-word span.latex-abstract-head { padding: .5rem 0 .2rem; }
 /* CodeMirror's caret holders beside each hidden piece are taken out of the flow (they still give the caret its place),
    so a line never breaks at them: naïve stays one word, a footnote's number stays on its word, and no holder makes an
