@@ -1694,9 +1694,93 @@ function projectStateOf(err) {
   return (err && err.state && PROJECT_STATES[err.state]) ? err.state : null;
 }
 
+// -- A request does not wait for ever (DESIGN.md 23.2) -------------------------
+// How long the page waits for the engine, in ms; the engine goes on working
+// either way. `hint` is when the top bar starts to say the page is waiting.
+const API_TIMING = { generation: 8000, poll: 15000, read: 30000, write: 45000, hint: 2000 };
+
+// The limit of one request, from its path (the query left off) and method; 0
+// is none. No limit where the engine's own work may last longer than any
+// limit worth having, or where the page must not be left on the wrong project.
+function apiLimitMs(path, method) {
+  const p = path.split("?")[0];
+  const starts = (...heads) => heads.some((head) => p.startsWith(head));
+  if (method === "POST") {
+    if (starts("/api/github/",            // git push: up to 300 s
+      "/api/migration/run",               // moving an old index: minutes
+      "/api/share/", "/api/team/",        // the shared folder: network, git
+      "/api/me/key",                      // ssh-keygen
+      "/api/proposals",                   // writes into the shared folder
+      "/api/agents/store/",               // deleting a run's backups
+      "/api/variables/full-compare",      // reads whole data files
+      "/api/projects/", "/api/project/")  // change the served project: a cut-off leaves the page on the wrong one
+      || p === "/api/latex/export"        // one latexmk run: up to 180 s
+      || /^\/api\/agents\/runs\/[^/]+\/(stop|revert)$/.test(p)) return 0;  // end a program; put files back
+    return API_TIMING.write;
+  }
+  if (p === "/api/generation") return API_TIMING.generation;
+  if (p === "/api/agents/runs" || /^\/api\/agents\/runs\/[^/]+$/.test(p) || starts("/api/attempts/draft/")) return API_TIMING.poll;
+  if (["/api/agents",                      // the first call looks for the programs: up to 40 s
+    "/api/agents/models", "/api/agents/store", "/api/outputs/backfill",
+    "/api/github/push-plan"].includes(p)
+    || starts("/api/history", "/history/", // git's log of the whole project
+      "/api/share", "/api/proposals")) return 0;  // the shared folder
+  return API_TIMING.read;
+}
+
+// What a request that passed its limit throws: the sentence goes where every
+// error's goes (`messageZh`, see blockingErrorText); a write is `unknownOutcome`.
+function apiTimedOut(path, method) {
+  const err = new Error("请求 " + path + " 等了太久，页面不再等待");
+  err.timedOut = true;
+  if (method === "POST") err.unknownOutcome = true;
+  err.messageZh = method === "POST"
+    ? "Research OS 迟迟没有答复，这次操作有没有做成还不知道。请先核对，再决定要不要重做。"
+    : "Research OS 迟迟没有答复，请稍后再试。";
+  return err;
+}
+
+// The top bar's chip says 「正在等待 Research OS…」 once a request has waited
+// longer than `hint`: only where the chip would be empty, never over the
+// rescan or its failure. (`refreshChip` is declared further down.)
+let requestsWaiting = 0;
+function showWaitingHint() {
+  if (typeof refreshChip === "undefined") return;
+  refreshChip.classList.remove("hidden", "err");
+  refreshChip.textContent = t("正在等待 Research OS…");
+  refreshChip.title = "";
+}
+function waitingChanges(by) {
+  requestsWaiting += by;
+  if (typeof refreshChip === "undefined") return;
+  if (by > 0 && refreshChip.classList.contains("hidden")) showWaitingHint();
+  if (requestsWaiting === 0 && !refreshChip.classList.contains("hidden") && refreshChip.textContent === t("正在等待 Research OS…")) {
+    refreshChip.classList.add("hidden");
+  }
+}
+
 // The one place a request to the engine is made: apiGet and apiPost below
-// only say which kind. `payload` is read for a POST only.
+// only say which kind. `payload` is read for a POST only. The exchange itself
+// is apiExchange; this adds the time limit and the hint (DESIGN.md 23.2).
 async function apiRequest(path, method, payload) {
+  const controller = new AbortController();
+  const limit = apiLimitMs(path, method);
+  let late = false;
+  const hintTimer = setTimeout(() => { late = true; waitingChanges(1); }, API_TIMING.hint);
+  const limitTimer = limit > 0 ? setTimeout(() => controller.abort(), limit) : null;
+  try {
+    return await apiExchange(path, method, payload, controller.signal);
+  } catch (err) {
+    // An aborted request is never sent again: it may have been made.
+    throw err && err.name === "AbortError" ? apiTimedOut(path, method) : err;
+  } finally {
+    clearTimeout(hintTimer);
+    if (limitTimer !== null) clearTimeout(limitTimer);
+    if (late) waitingChanges(-1);
+  }
+}
+
+async function apiExchange(path, method, payload, signal) {
   let res;
   try {
     res = await fetch(path, method === "POST"
@@ -1704,9 +1788,11 @@ async function apiRequest(path, method, payload) {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-ResearchOS-Lang": uiLang() },
         body: JSON.stringify(payload),
+        signal,
       }
-      : { headers: { "Accept": "application/json", "X-ResearchOS-Lang": uiLang() } });
+      : { headers: { "Accept": "application/json", "X-ResearchOS-Lang": uiLang() }, signal });
   } catch (err) {
+    if (err && err.name === "AbortError") throw err;  // the limit passed
     throw new Error("请求 " + path + " 时网络出错：" + err.message);
   }
   const text = await res.text();
@@ -3262,6 +3348,8 @@ function updateChipFromStatus(status) {
     refreshChip.title = status.last_error;
   } else if (status.refreshing) {
     showRefreshingChip();
+  } else if (requestsWaiting > 0) {
+    showWaitingHint();  // 23.2: nothing to say about the map, but a request is still waiting
   } else {
     hideRefreshChip();
   }

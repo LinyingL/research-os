@@ -9379,3 +9379,27 @@ requests, which are read in well under a second, never come near the limit. A pe
 leaves nothing in the engine's log, while any other exception is printed as before. One address holds at most eight of the sixteen slots
 (`SLOTS_PER_ADDRESS`; the phone client has two requests in flight at most), so a phone at another address is always let in; the cap is by
 peer address, so several clients behind one NAT share it. Tests: `tests/test_mobile_access.py`.
+
+### 23.2 A request does not wait for ever
+
+The page's requests (`apiRequest`, behind `apiGet` and `apiPost`) have a time, the whole request included the reading of its answer: 8
+seconds for `GET /api/generation`, 15 for the two polled reads (the run list and one run, and one draft), 30 for every other read, 45 for
+every other write. The table is `apiLimitMs`. When it passes the request ends with `timedOut`, and a write with `unknownOutcome` too;
+the sentence is the error's own (`messageZh`), so every place that shows an error says it without a change: 「Research OS 迟迟没有答
+复，请稍后再试。」, and for a write 「…这次操作有没有做成还不知道。请先核对，再决定要不要重做。」 It names no number of seconds. The
+page never sends a request again by itself, read or write: a write whose time passed may have been made, and the engine goes on with it;
+the researcher looks and decides. The polls ask again at their next tick, as before.
+
+Some requests have no limit, because the engine's own work for them may last longer than any limit worth having, or because a cut-off
+would leave the page on the wrong project: git push, fetch and create (up to 300 seconds), one PDF export (one latexmk, up to 180), the
+shared folder (sync, join, publish), the team's files, migration, a key made with ssh-keygen, proposals, stopping or undoing a run, the
+run store's deletions, the full comparison of a variable, the project's history, the programs list (the first call looks for them, up
+to 40 seconds) and their models, and every request that changes the served project (switch, add, create, remove, rename, rescan and
+the others). They keep today's behaviour until they are moved to start-and-ask, as 16.5 did the draft.
+
+After two seconds of waiting, whichever request it is, the top bar's chip (`#refresh-chip`) says 「正在等待 Research OS…」 in its
+ordinary ochre. It shows only where the chip would be empty: 「地图有改动，正在重扫…」 and 「重扫失败…」 are never covered or erased, and
+the generation poll's "nothing to say" keeps the hint while a request waits. It goes when the last waiting request ends, if it is what
+the chip shows. Not done: no request is cancelled when the researcher leaves a view or switches project (the engine finishes the work
+anyway, and the page's error paths belong to their view); the generation poll's pace and its failure handling are as they were.
+Tests: `tests/test_v9_language.py` (`test_v18_*`).

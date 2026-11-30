@@ -101,6 +101,12 @@
   two seconds, so a draft that takes the model longer than a minute no longer
   fails with "Load failed" in the app's window; a refusal about the chosen
   files is still said at once (task V18, DESIGN 16.5).
+- A request the engine does not answer no longer leaves the page waiting for
+  ever: a read gives up after half a minute, a change after 45 seconds, and
+  then says the change may or may not have been made instead of repeating it;
+  after two seconds the top bar says the page is waiting. Pushes to GitHub, PDF
+  export, team sync, migration and switching projects keep their own time
+  (task V18, DESIGN 23.2).
 
 ## 1.0.0 — 2026-10-31
 

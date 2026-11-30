@@ -715,7 +715,7 @@ def test_13_2_every_request_names_the_language(roi18n, lang):
         "global.fetch = async (path, opts) => { sent.push([path, opts.method || 'GET', opts.headers]);"
         " return { ok: true, status: 200, text: async () => '{}' }; };\n"
         + _app_block("// -- The interface language (DESIGN.md 13.6)", "// -- Small shared state")
-        + _app_function("function apiError(") + _app_function("async function apiRequest(")
+        + _app_block(*_WAITING) + _app_function("function apiError(") + _app_function("async function apiRequest(") + _app_function("async function apiExchange(")
         + _app_function("async function apiGet(") + _app_function("async function apiPost(")
         + "(async () => { await apiGet('/api/desk'); await apiPost('/api/notes', {a: 1});"
         " process.stdout.write(JSON.stringify(sent)); })();\n"
@@ -723,6 +723,9 @@ def test_13_2_every_request_names_the_language(roi18n, lang):
     sent = _node(script)
     assert [(p, m, h.get("X-ResearchOS-Lang")) for p, m, h in sent] == [("/api/desk", "GET", lang), ("/api/notes", "POST", lang)]
     assert sent[0][2]["Accept"] == "application/json" and sent[1][2]["Content-Type"] == "application/json"
+
+
+_WAITING = ("// -- A request does not wait for ever (DESIGN.md 23.2)", "// The one place a request to the engine is made")
 
 
 def _api_script(call: str, scenarios: str) -> str:
@@ -734,7 +737,7 @@ def _api_script(call: str, scenarios: str) -> str:
         "global.fetch = async (path, init) => { seen = [path, init]; return reply(); };\n"
         "const answer = (status, text) => () => ({ ok: status >= 200 && status < 300, status, text: async () => text });\n"
         + _app_block("// -- The interface language (DESIGN.md 13.6)", "// -- Small shared state")
-        + _app_function("function apiError(") + _app_function("async function apiRequest(")
+        + _app_block(*_WAITING) + _app_function("function apiError(") + _app_function("async function apiRequest(") + _app_function("async function apiExchange(")
         + _app_function("async function apiGet(") + _app_function("async function apiPost(")
         + f"const call = (p) => {call};\n"
         "const settle = async (p) => { try { return { value: await call(p) }; }"
@@ -775,16 +778,173 @@ def test_v18_api_requests_answer_and_refuse_the_same_way(call):
 
 @needs_node
 def test_v18_the_two_requests_send_exactly_these_fetch_arguments():
-    """GET: {headers: {Accept, lang}} -- no method, no body. POST: {method, headers: {Content-Type, lang}, body}
-    with the payload as JSON text, in this key order."""
+    """GET: {headers: {Accept, lang}, signal} -- no method, no body. POST: {method, headers: {Content-Type, lang}, body, signal}
+    with the payload as JSON text, in this key order (task V18, DESIGN 23.2: `signal` is the one key added, always)."""
     out = _node(_api_script("(p.startsWith('/g') ? apiGet(p) : apiPost(p, { a: [1, 'é'] }))", """
       reply = answer(200, '{}'); out.sent = [];
       await settle('/g'); out.sent.push(seen); await settle('/q'); out.sent.push(seen);
     """))
     (gp, gi), (pp, pi) = out["sent"]
-    assert (gp, list(gi), list(gi["headers"]), gi["headers"]["Accept"]) == ("/g", ["headers"], ["Accept", "X-ResearchOS-Lang"], "application/json")
+    assert (gp, list(gi), list(gi["headers"]), gi["headers"]["Accept"]) == ("/g", ["headers", "signal"], ["Accept", "X-ResearchOS-Lang"], "application/json")
     assert (pp, list(pi), list(pi["headers"]), pi["method"], pi["body"]) == (
-        "/q", ["method", "headers", "body"], ["Content-Type", "X-ResearchOS-Lang"], "POST", '{"a":[1,"é"]}')
+        "/q", ["method", "headers", "body", "signal"], ["Content-Type", "X-ResearchOS-Lang"], "POST", '{"a":[1,"é"]}')
+
+
+READ_SENTENCE = "Research OS 迟迟没有答复，请稍后再试。"
+WRITE_SENTENCE = "Research OS 迟迟没有答复，这次操作有没有做成还不知道。请先核对，再决定要不要重做。"
+HINT_TEXT = "正在等待 Research OS…"
+
+
+def _waiting_script(scenarios: str, chip: bool = False) -> str:
+    """apiRequest as served, with the limit table, over a fetch that answers only when the script lets it (or when the
+    request's signal aborts). `timers` is what setTimeout holds that has not fired or been cleared; the limits and the
+    hint's mark are shortened by the script (API_TIMING) so no test waits real seconds."""
+    chip_js = ("const classes = new Set(['hidden']);\n"
+               "const refreshChip = { classList: { add: (...c) => c.forEach((x) => classes.add(x)), remove: (...c) => c.forEach((x) => classes.delete(x)),"
+               " contains: (x) => classes.has(x) }, textContent: '', title: '' };\n"
+               "const chipNow = () => [classes.has('hidden'), classes.has('err'), refreshChip.textContent];\n") if chip else ""
+    return (
+        "global.window = {};\nconst state = { projectMoved: false }; function renderNotices() {}\n"
+        "const BLOCKING_ERROR_TEXT = {}; const ENGINE_SENTENCE_CODES = new Set();\n"
+        "const timers = new Set(); const realSet = setTimeout, realClear = clearTimeout; const set = [];\n"
+        "global.setTimeout = (fn, ms) => { const id = realSet(() => { timers.delete(id); fn(); }, ms); timers.add(id); set.push(ms); return id; };\n"
+        "global.clearTimeout = (id) => { timers.delete(id); realClear(id); };\n"
+        "const sleep = (ms) => new Promise((r) => realSet(r, ms));\n"
+        "let calls = 0; let release = null;\n"
+        "const aborts = (signal) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))));\n"
+        "global.fetch = async (path, init) => { calls++; return fetchBehaviour(path, init); };\n"
+        "let fetchBehaviour = (path, init) => aborts(init.signal);\n"
+        "const waitsForRelease = (init) => new Promise((res, rej) => { release = () => res({ ok: true, status: 200, text: async () => '{}' });"
+        " init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))); });\n"
+        + chip_js
+        + _app_block("// -- The interface language (DESIGN.md 13.6)", "// -- Small shared state")
+        + _app_block(*_WAITING) + _app_function("function apiError(") + _app_function("async function apiRequest(") + _app_function("async function apiExchange(")
+        + _app_function("async function apiGet(") + _app_function("async function apiPost(")
+        + _app_function("function blockingErrorText(")
+        + (_app_function("function showRefreshingChip() {") + _app_function("function hideRefreshChip() {")
+           + _app_function("function updateChipFromStatus(status) {") if chip else "")
+        + "const settle = async (p) => { try { return { value: await p }; } catch (e) { return { timedOut: e.timedOut, unknown: e.unknownOutcome,"
+          " sentence: blockingErrorText('framing', e), message: e.message }; } };\n"
+        "(async () => { const out = {};\n" + scenarios + "\nout.timers = timers.size; process.stdout.write(JSON.stringify(out)); })();\n"
+    )
+
+
+@needs_node
+def test_v18_a_request_nobody_answers_ends_with_the_read_sentence_and_is_not_sent_again():
+    out = _node(_waiting_script("""
+      API_TIMING.read = 40; API_TIMING.write = 40;
+      out.get = await settle(apiGet('/api/summary')); out.getCalls = calls;
+      calls = 0; out.post = await settle(apiPost('/api/notes', { a: 1 })); out.postCalls = calls;
+    """))
+    assert out["get"]["timedOut"] is True and out["get"].get("unknown") is None
+    assert out["get"]["sentence"] == READ_SENTENCE and out["getCalls"] == 1
+    assert out["post"]["timedOut"] is True and out["post"]["unknown"] is True
+    assert out["post"]["sentence"] == WRITE_SENTENCE and out["postCalls"] == 1
+    assert "秒" not in READ_SENTENCE + WRITE_SENTENCE
+    assert out["timers"] == 0
+
+
+@needs_node
+def test_v18_a_body_that_never_finishes_times_out_too():
+    out = _node(_waiting_script("""
+      API_TIMING.read = 40;
+      fetchBehaviour = (path, init) => ({ ok: true, status: 200, text: () => aborts(init.signal) });
+      out.get = await settle(apiGet('/api/summary'));
+    """))
+    assert out["get"]["timedOut"] is True and out["get"]["sentence"] == READ_SENTENCE
+
+
+#: path, method -> the limit's class: the table of 23.2. `None` is no limit at all.
+LIMIT_CLASSES = [
+    ("/api/generation", "GET", "generation"), ("/api/agents/runs?x=1", "GET", "poll"), ("/api/agents/runs/r-1", "GET", "poll"),
+    ("/api/attempts/draft/d1", "GET", "poll"), ("/api/agents/runs/r-1/revert-plan", "GET", "read"), ("/api/summary?project=%2Fa", "GET", "read"),
+    ("/api/github", "GET", "read"), ("/api/latex/export?path=a.tex", "GET", "read"), ("/api/agents", "GET", None), ("/api/agents?x=1", "GET", None),
+    ("/api/agents/models?runner=a", "GET", None), ("/api/history/diff?node=a", "GET", None), ("/api/github/push-plan", "GET", None),
+    ("/api/share/sync-preview", "GET", None), ("/api/proposals/p1", "GET", None), ("/api/notes", "POST", "write"),
+    ("/api/agents/runs", "POST", "write"), ("/api/agents/runs/r-1/reply", "POST", "write"), ("/api/agents/runs/r-1/stop", "POST", None),
+    ("/api/github/push", "POST", None), ("/api/latex/export", "POST", None), ("/api/latex/export/stop", "POST", "write"),
+    ("/api/migration/run", "POST", None), ("/api/me/key", "POST", None), ("/api/me", "POST", "write"), ("/api/proposals", "POST", None),
+    ("/api/projects/switch", "POST", None), ("/api/project/reopen", "POST", None),
+]
+
+
+@needs_node
+def test_v18_the_limit_function_tells_every_class_of_route_apart():
+    classes = {"generation": 8000, "poll": 15000, "read": 30000, "write": 45000, None: 0}
+    out = _node(_waiting_script("out.got = " + json.dumps([[p, m] for p, m, _ in LIMIT_CLASSES]) + ".map(([p, m]) => apiLimitMs(p, m));"))
+    assert [(p, m, got) for (p, m, _), got in zip(LIMIT_CLASSES, out["got"])] == [(p, m, classes[c]) for p, m, c in LIMIT_CLASSES]
+
+
+@needs_node
+def test_v18_a_route_with_no_limit_gets_no_timer_and_is_never_cut_off():
+    out = _node(_waiting_script("""
+      API_TIMING.read = 30; API_TIMING.write = 30; API_TIMING.hint = 100000;
+      fetchBehaviour = async (path, init) => { await sleep(120); out.signalAborted = init.signal.aborted; return { ok: true, status: 200, text: async () => '{"ok":true}' }; };
+      for (const [m, p] of [['POST', '/api/github/push'], ['POST', '/api/projects/switch'], ['GET', '/api/agents']]) {
+        set.length = 0;
+        out[m + p] = [await settle(m === 'GET' ? apiGet(p) : apiPost(p, {})), set.slice()];
+      }
+      fetchBehaviour = (path, init) => aborts(init.signal);
+      set.length = 0; out.limited = [await settle(apiGet('/api/summary')), set.slice()];
+    """))
+    for key in ("POST/api/github/push", "POST/api/projects/switch", "GET/api/agents"):
+        assert out[key] == [{"value": {"ok": True}}, [100000]]          # only the hint's timer, never a limit
+    assert out["limited"][0]["timedOut"] is True and out["limited"][1] == [100000, 30]
+    assert out["timers"] == 0
+
+
+@needs_node
+def test_v18_an_ordinary_answer_leaves_no_timer_behind():
+    out = _node(_waiting_script("""
+      fetchBehaviour = async () => ({ ok: true, status: 200, text: async () => '{"x":1}' });
+      out.ok = await settle(apiGet('/api/summary')); out.post = await settle(apiPost('/api/notes', {}));
+      fetchBehaviour = async () => ({ ok: false, status: 409, text: async () => '{"error":"no"}' });
+      out.refused = await settle(apiGet('/api/summary'));
+      fetchBehaviour = async () => { throw new Error('down'); };
+      out.down = await settle(apiPost('/api/notes', {}));
+      out.afterSet = set.length;
+    """))
+    assert out["ok"] == {"value": {"x": 1}} and out["post"] == {"value": {"x": 1}}
+    assert out["refused"]["message"] == "no" and out["refused"].get("timedOut") is None
+    assert out["down"]["message"] == "请求 /api/notes 时网络出错：down" and out["down"].get("timedOut") is None
+    assert out["timers"] == 0 and out["afterSet"] == 8     # a hint timer and a limit timer per request, all cleared
+
+
+@needs_node
+def test_v18_the_chip_says_the_page_is_waiting_only_where_it_would_be_empty():
+    out = _node(_waiting_script("""
+      API_TIMING.hint = 25;
+      fetchBehaviour = (path, init) => waitsForRelease(init);
+      const wait = async () => { const p = settle(apiGet('/api/summary')); const r = release; await sleep(70); return [p, r]; };
+      // a quick answer never touches the chip
+      fetchBehaviour = async () => ({ ok: true, status: 200, text: async () => '{}' }); await settle(apiGet('/api/x')); out.quick = chipNow();
+      fetchBehaviour = (path, init) => waitsForRelease(init);
+      // hidden chip: the hint shows, then goes with the request
+      let [p, r] = await wait(); out.shown = chipNow(); release(); await p; out.gone = chipNow();
+      // two waiting requests: it stays until the last one ends
+      let [p1] = await wait(); const r1 = release; let [p2] = await wait(); const r2 = release;
+      r1(); await p1; out.oneLeft = chipNow(); r2(); await p2; out.noneLeft = chipNow();
+      // the refreshing state and the error state win, and are never erased
+      showRefreshingChip(); [p] = await wait(); out.refreshing = chipNow(); release(); await p; out.refreshingAfter = chipNow();
+      updateChipFromStatus({ last_error: 'x' }); [p] = await wait(); out.error = chipNow(); release(); await p; out.errorAfter = chipNow();
+      hideRefreshChip();
+      // the status poll hides the chip when nothing refreshes -- unless a request waits
+      [p] = await wait(); updateChipFromStatus({ refreshing: false, last_error: null }); out.pollWhileWaiting = chipNow();
+      showRefreshingChip(); updateChipFromStatus({ refreshing: false, last_error: null }); out.refreshedWhileWaiting = chipNow();
+      release(); await p; out.afterWait = chipNow();
+      updateChipFromStatus({ refreshing: false, last_error: null }); out.pollNothingWaiting = chipNow();
+      // a request the limit ended takes the hint away too
+      API_TIMING.read = 100; [p] = await wait(); out.beforeLimit = chipNow(); await sleep(60); out.afterLimit = chipNow();
+    """, chip=True))
+    shown = [False, False, HINT_TEXT]
+    assert out["quick"] == [True, False, ""] and out["shown"] == shown and out["gone"][0] is True
+    assert out["oneLeft"] == shown and out["noneLeft"][0] is True
+    assert out["refreshing"] == [False, False, "地图有改动，正在重扫…"] and out["refreshingAfter"] == out["refreshing"]
+    assert out["error"] == [False, True, "重扫失败，最新改动尚未同步"] and out["errorAfter"] == out["error"]
+    assert out["pollWhileWaiting"] == shown and out["refreshedWhileWaiting"] == shown
+    assert out["afterWait"][0] is True and out["pollNothingWaiting"][0] is True
+    assert out["beforeLimit"] == shown and out["afterLimit"][0] is True
+    assert out["timers"] == 0
 
 
 def _switch_run(lang: str, fail: bool) -> list:
