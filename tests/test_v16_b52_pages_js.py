@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -135,6 +136,79 @@ def test_no_style_sets_text_smaller_than_twelve_pixels():
     # the canvas fits text into its cards by measuring it with the size the stylesheet gives it
     canvas = _source("canvas.js")
     assert re.findall(r'"(\d+)px " \+ fontStack\("--font-(?:sans|mono)"\)', canvas) == ["12", "13", "12"]
+
+
+# -- one scale of font sizes, and a ratchet (task V18, DESIGN.md 21.8 amended) ---------------------------------------------------------
+
+#: The one scale, in rem, as literal values (never `var()`: the test above reads a size by value). Every `font-size` and `font` of the
+#: page's style block and of workspace.css that is in rem is on it, or is listed in the allowance below. em, px, `inherit` are outside it.
+_TYPE_SCALE = (0.75, 0.8, 0.85, 0.9, 1.0, 1.1, 1.3, 1.5)
+
+#: The rem sizes that were off the scale when the scale was written, file by file, with how many declarations set each. The numbers only
+#: ever go DOWN: a task that moves sizes onto the scale lowers them here (and deletes an entry that reaches 0) in the same change; when the
+#: allowance is empty it is deleted and the scale alone holds. The existing rule (21.8: nothing under 12 px, 0.75rem) has no list of its own
+#: to keep -- these are all 0.75rem or more -- so no value is here for it.
+_OFF_SCALE_ALLOWED = {
+    "app.html": {0.76: 26, 0.78: 37, 0.82: 26, 0.83: 1, 0.84: 28, 0.86: 26, 0.88: 12, 0.92: 3, 0.95: 5, 0.98: 2, 1.02: 1, 1.08: 1,
+                 1.15: 2, 1.35: 1, 1.4: 1, 1.45: 1},
+    "workspace.css": {0.76: 25, 0.78: 7, 0.82: 5, 0.84: 10, 0.86: 6, 0.92: 1, 0.95: 5, 1.12: 1, 1.55: 2, 1.65: 2},
+}
+
+
+def _rem_sizes(css_by_name: dict[str, str]) -> dict[str, dict[float, int]]:
+    """For each stylesheet, how many declarations (`font-size` and the `font` shorthand, read as `_sizes_of` reads them) set each size in rem."""
+    found: dict[str, dict[float, int]] = {}
+    for name, css in css_by_name.items():
+        counts = found.setdefault(name, {})
+        for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S)):
+            for _declaration, size in _sizes_of(rule.group(2)):
+                rem = re.fullmatch(r"([\d.]+)rem", size.lower())
+                if rem:
+                    counts[float(rem.group(1))] = counts.get(float(rem.group(1)), 0) + 1
+    return found
+
+
+def _type_scale_problems(found: dict[str, dict[float, int]], allowed: dict[str, dict[float, int]]) -> list[str]:
+    scale = " \u00b7 ".join(f"{v:g}" for v in _TYPE_SCALE)
+    problems = [f"{name}: {v:g}rem is in the allowance but is on the scale -- delete the entry" for name, sizes in allowed.items() for v in sizes if v in _TYPE_SCALE]
+    for name, counts in found.items():
+        for value, n in sorted(counts.items()):
+            if value in _TYPE_SCALE:
+                continue
+            if value not in allowed.get(name, {}):
+                problems.append(f"{name}: {value:g}rem is not on the type scale ({scale} rem, DESIGN.md 21.8): use the nearest step, "
+                                f"a new off-scale size is not allowed")
+            elif n > allowed[name][value]:
+                problems.append(f"{name}: {value:g}rem is set {n} times, the allowance says {allowed[name][value]}: sizes may leave the allowance, never grow")
+        for value, was in sorted(allowed.get(name, {}).items()):
+            now = counts.get(value, 0)
+            if value not in _TYPE_SCALE and now < was:
+                problems.append(f"{name}: {value:g}rem is now set {now} times, the allowance says {was}: LOWER the number in _OFF_SCALE_ALLOWED to {now}"
+                                + (" (delete the entry)" if not now else ""))
+    return problems
+
+
+def test_font_sizes_in_rem_are_on_the_one_scale_or_in_a_shrinking_allowance():
+    """DESIGN.md 21.8 (amended, task V18): the scale is 0.75 0.8 0.85 0.9 1 1.1 1.3 1.5 rem. The page's own sizes still off it are counted in
+    `_OFF_SCALE_ALLOWED`; a new off-scale size fails, a count that grows fails, and a count that has dropped fails until the allowance is
+    lowered to it, so the allowance only shrinks. The ratchet is shown a size it must catch."""
+    assert _type_scale_problems(_rem_sizes(_styles()), _OFF_SCALE_ALLOWED) == []
+    design = (Path(__file__).resolve().parent.parent / "DESIGN.md").read_text(encoding="utf-8")
+    assert " \u00b7 ".join(f"{v:g}" for v in _TYPE_SCALE) in design         # the scale in DESIGN.md is the scale tested here
+    base = ".a { font-size: 0.8rem; font: 600 1.5rem/1.4 serif; font-size: 0.9em; font-size: 13px; font-size: inherit; } .b { font-size: .82rem; } .c { font: .82rem/1.4 sans; }"
+    for extra, expect in {                                                     # the allowance below is {0.82: 2}, as `base` sets it twice
+        "": [],
+        " .d { font-size: 0.81rem; }": ["x.css: 0.81rem is not on the type scale (0.75 \u00b7 0.8 \u00b7 0.85 \u00b7 0.9 \u00b7 1 \u00b7 1.1 \u00b7 1.3 \u00b7 1.5 rem"],
+        " .d { font-size: 0.81REM; }": ["x.css: 0.81rem is not on the type scale"],
+        " .d { font-size: .82rem; }": ["x.css: 0.82rem is set 3 times, the allowance says 2"],
+        " .d { font-size: 0.85rem; font-size: 1.2em; font-size: 14px; }": [],
+    }.items():
+        found = _type_scale_problems(_rem_sizes({"x.css": base + extra}), {"x.css": {0.82: 2}})
+        assert len(found) == len(expect) and all(p.startswith(e) for p, e in zip(found, expect)), (extra, found)
+    one_gone = _type_scale_problems(_rem_sizes({"x.css": base.replace(" .c { font: .82rem/1.4 sans; }", "")}), {"x.css": {0.82: 2}})
+    assert len(one_gone) == 1 and one_gone[0].endswith("LOWER the number in _OFF_SCALE_ALLOWED to 1")
+    assert _type_scale_problems(_rem_sizes({"x.css": ".a { font-size: 0.8rem; }"}), {"x.css": {0.82: 2}})[0].endswith("to 0 (delete the entry)")
+    assert "delete the entry" in _type_scale_problems({}, {"x.css": {0.8: 1}})[0]       # an on-scale value has no place in the allowance
 
 
 # -- 研究问题与计划: the first paragraph, whole -----------------------------------------------------------------------------
