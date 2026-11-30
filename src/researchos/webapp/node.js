@@ -55,6 +55,11 @@
   function fillVars(s, v) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m; }); }
   function t(s, v) { var I = typeof window !== "undefined" && window.ROI18N; return I ? I.t(s, v) : fillVars(s, v); }
 
+  // 23.6: a question is asked in the page when app.html has askConfirm; this file run alone (the tests) asks the system box.
+  async function ask(question, opts) {
+    return typeof askConfirm === "function" ? askConfirm(question, opts) : window.confirm(question);
+  }
+
   const SVG_NS = "http://www.w3.org/2000/svg";
   const DIFF_SHOWN = 20;
   const DIFFS_AUTO = 5;
@@ -1295,8 +1300,12 @@
     // A 「源自」 line never travels in a packet (14.2): the no-approval sentence is never said of it.
     const travels = l.type === "derives_from" ? "" : travelsWords("unlink");
     if (verdict === "propose_remove") { await proposeRemoval(l, status, buttons); return; }
-    if (verdict === "delete" && !window.confirm(t("删除这条人工标注？\n\n{link}\n\n它会从 .researchos/mappings.toml 里移除。", { link: linkSentence(l) }) +
-      (travels ? "\n\n" + travels : ""))) return;
+    if (verdict === "delete") {
+      const epoch = state.dataEpoch, id = nav.id;
+      if (!(await ask(t("删除这条人工标注？\n\n{link}\n\n它会从 .researchos/mappings.toml 里移除。", { link: linkSentence(l) }) +
+        (travels ? "\n\n" + travels : ""), { yes: t("删除标注"), danger: true }))) return;
+      if (epoch !== state.dataEpoch || nav.id !== id) return; // the project or the page changed while the question stood
+    }
     buttons.forEach((b) => { b.disabled = true; });
     setStatus(status, "", t("正在记下…"));
     try {
@@ -1324,7 +1333,9 @@
 
   // A member removes a 「源自」 line by proposing it (14.2), as the desk's map and panel do.
   async function proposeRemoval(l, status, buttons) {
-    if (!window.confirm(t("提议删除这条连线？PI 批准后它才会从路线图上消失。"))) return;
+    const epoch = state.dataEpoch, id = nav.id;
+    if (!(await ask(t("提议删除这条连线？PI 批准后它才会从路线图上消失。"), { yes: t("提议删除这条连线") }))) return;
+    if (epoch !== state.dataEpoch || nav.id !== id) return; // the project or the page changed while the question stood
     buttons.forEach((b) => { b.disabled = true; });
     setStatus(status, "", t("正在写入公盘…"));
     try {

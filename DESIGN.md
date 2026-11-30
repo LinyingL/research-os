@@ -9481,6 +9481,10 @@ control that had it, if it is still in the page. Only one question is open at a 
 leaves the open one alone. Where the page cannot be drawn -- the tests' stub documents, which have no `HTMLElement` body, a thing
 every real window has -- the native `confirm` answers, so a stub of it still decides and the native box is never chosen in a browser.
 Moved now (app.html's own): 停止服务, 以文件为准 (plain button), 这不是这个项目的, and the two questions of a copied folder (the
-primary), each asking again whether the project is still the one asked about. Not moved: the other modules' questions, and the
-unsaved-changes checks that many callers read as a plain yes or no (`mayLeave`, `mayLeavePanel`, `mayReplacePanel`) -- later tasks.
+primary), each asking again whether the project is still the one asked about. The route map's questions (rearranging; deleting a
+line, or proposing to), the canvas's (rearranging; deleting a link; marking one a wrong extraction; setting aside an unreadable
+position record) and the node page's (deleting a link; proposing to) are asked in the page too, a discard as `danger`, each asking
+again after the answer whether the view, the link or the project is still the one asked about. Not moved: the writing desk's, the
+LaTeX editor's and the desk's questions, and the unsaved-changes checks that many callers read as a plain yes or no (`mayLeave`,
+`mayLeavePanel`, `mayReplacePanel`) -- later tasks.
 Tests: `tests/test_v18_confirm_js.py`. Not seen in the app window or a browser.

@@ -575,3 +575,117 @@ def test_14_2_a_lines_word_is_never_under_a_card():
     assert {"".join(g["plan"]["lines"]).replace(" ", "") for g in got} <= {w.replace(" ", "") for w in _LINE_WORDS}
     assert _map_node("[R._splitLabel('已批准，待同步'), R._splitLabel('Removal proposed'), R._splitLabel('提议删除')]") == [
         ["已批准，", "待同步"], ["Removal", "proposed"], ["提议", "删除"]]
+
+
+# -- V18 23.6: the map's two questions are asked in the page ---------------------------------------------------
+
+
+def _asking(answer: str, during: str = "") -> str:
+    """Steps: the page's question answered `answer`, after running `during` while it stands open."""
+    return ("global.extra = { q: [] };\n"
+            f"global.askConfirm = async (q, o) => {{ extra.q.push([q, o || null]); {during} return {answer}; }};\n")
+
+
+_FIND_BUTTON = "const press = (text) => root.all().find((k) => k.tag === 'BUTTON' && k.textContent === text).click();\n"
+_LINE = "clickLine(%s, %s);\n" % (json.dumps(A17), json.dumps(A16))
+_WAIT_SAVE = "await new Promise((r) => setTimeout(r, 700));\n"
+_RESETS = "posted.filter((p) => p[1] && p[1].reset).length"
+
+
+def _elsewhere(desk: dict, **changes) -> str:
+    """A `during` that has the map read another desk payload while the question stands."""
+    other = {**desk, **changes}
+    return f"map.update({json.dumps(other, ensure_ascii=False)}, {{ changed: () => false }});"
+
+
+@needs_node
+@pytest.mark.parametrize("answer, performed", [("true", 1), ("false", 0)])
+def test_v18_the_maps_rearranging_is_asked_in_the_page_as_a_discard(answer, performed):
+    """(a) no leaves the arrangement; (b) yes sends the reset; (c) the question is the page's, with danger and the word
+    重新排列 on the confirming button, and the system box is not used."""
+    desk = _desk("pi")
+    out = _run_map(desk, _FIND_BUTTON + _asking(answer) + "window.confirm = () => { throw new Error('system box'); };\n"
+                   "press('重新排列'); await settle(); await settle();\n" + _WAIT_SAVE + f"extra.resets = {_RESETS};")
+    (question, opts), = out["extra"]["q"]
+    assert question == "重新排列路线图？你在路线图上摆放的位置会被丢弃。"
+    assert opts == {"yes": "重新排列", "danger": True}
+    assert out["extra"]["resets"] == performed and out["asked"] == []
+
+
+@needs_node
+@pytest.mark.parametrize("change", [{"layout": {"positions": {}, "project": "p-2", "writable": True}}])
+def test_v18_a_yes_for_rearranging_after_another_project_came_does_nothing(change):
+    """(d) The poll brought another project's map while the question stood open: nothing is reset."""
+    desk = _desk("pi")
+    out = _run_map(desk, _FIND_BUTTON + _asking("true", _elsewhere(desk, **change))
+                   + "press('重新排列'); await settle(); await settle();\n" + _WAIT_SAVE + f"extra.resets = {_RESETS};")
+    assert len(out["extra"]["q"]) == 1 and out["extra"]["resets"] == 0
+
+
+@needs_node
+def test_v18_without_the_pages_helper_the_system_box_still_decides_the_maps_questions():
+    """The existing stubs of window.confirm keep deciding where the map runs alone: no -> nothing, yes -> done."""
+    for answer, performed in (("false", 0), ("true", 1)):
+        out = _run_map(_desk("pi"), _FIND_BUTTON + f"window.confirm = (q) => {{ asked.push(q); return {answer}; }};\n"
+                       "press('重新排列'); await settle(); await settle();\n" + _WAIT_SAVE + f"global.extra = {{ resets: {_RESETS} }};")
+        assert out["asked"] == ["重新排列路线图？你在路线图上摆放的位置会被丢弃。"] and out["extra"]["resets"] == performed
+
+
+@needs_node
+@pytest.mark.parametrize("role, text, yes, danger", [
+    ("pi", "删除这条连线？它会从项目的记录里删去。", "删除这条连线", True),
+    ("member", "提议删除这条连线？PI 批准后它才会从路线图上消失。", "提议删除这条连线", False)])
+@pytest.mark.parametrize("answer, performed", [("true", 1), ("false", 0)])
+def test_v18_removing_a_line_is_asked_in_the_page_and_a_no_removes_nothing(role, text, yes, danger, answer, performed):
+    """The PI's deleting is a discard (danger); a member's proposing to delete is not (the default look); each names its action."""
+    out = _run_map(_desk(role, lines=[(A17, A16)]), _asking(answer) + _LINE + _FIND_BUTTON
+                   + f"press({json.dumps(yes)}); await settle(); await settle(); await settle();")
+    (question, opts), = out["extra"]["q"]
+    assert question == text and opts == ({"yes": yes, "danger": True} if danger else {"yes": yes})
+    assert len(out["posted"]) == performed and out["asked"] == []
+    if performed:
+        assert out["posted"][0][0] == ("/api/mappings/delete" if role == "pi" else "/api/proposals")
+
+
+@needs_node
+@pytest.mark.parametrize("what", ["gone", "project", "role", "deselected"])
+def test_v18_a_yes_for_removing_a_line_after_it_went_stale_does_nothing(what):
+    """While the question stood the poll redrew the map: the line is gone, another project came, the way of removing it
+    changed (the PI became a member), or the line is no longer the selected one -- nothing is written."""
+    desk = _desk("pi", lines=[(A17, A16)])
+    during = {"gone": _elsewhere(desk, lines=[]), "project": _elsewhere(desk, layout={**desk["layout"], "project": "p-2"}),
+              "role": _elsewhere({**desk, "column": {"role": "member", "notice": None}}, role="member"),
+              # Escape clears the selection (the map's own key)
+              "deselected": "keys.forEach((f) => f({ key: 'Escape', target: body, preventDefault() {} }));"}[what]
+    out = _run_map(desk, _asking("true", during) + _LINE + _FIND_BUTTON
+                   + "press('删除这条连线'); await settle(); await settle(); await settle();")
+    assert len(out["extra"]["q"]) == 1 and out["posted"] == []
+
+
+# -- V18 23.6: the node page's two questions are asked in the page ---------------------------------------------
+
+
+@needs_node
+@pytest.mark.parametrize("mode, yes, danger, path", [
+    ("pi", "删除标注", True, "/api/mappings/delete"), ("member", "提议删除这条连线", False, "/api/proposals")])
+@pytest.mark.parametrize("answer", ["true", "false"])
+def test_v18_the_node_pages_line_questions_are_asked_in_the_page(mode, yes, danger, path, answer):
+    """(a) no writes nothing, (b) yes writes, (c) the page's question with danger for the delete and the default look for
+    a member's proposal, naming the action; the system box is not used."""
+    out = _node_page_link(mode, "  global.askConfirm = async (q, o) => { extra.q = [q, o]; return %s; };\n" % answer
+                          + "  window.confirm = () => { throw new Error('system box'); };\n"
+                          "  global.views = { node: {} }; global.activateView = () => {};  // the reload after a delete finds no page to open\n"
+                          "  buttons()[0].click(); await settle(); await settle(); await settle();")
+    question, opts = out["extra"]["q"]
+    assert opts == ({"yes": yes, "danger": True} if danger else {"yes": yes}) and out["asked"] == []
+    assert question.startswith("删除这条人工标注？" if danger else "提议删除这条连线？")
+    assert [p[0] for p in out["posted"]] == ([path] if answer == "true" else [])
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["pi", "member"])
+def test_v18_a_yes_after_the_project_changed_under_the_node_page_does_nothing(mode):
+    """(d) The project was switched (state.dataEpoch moved) while the question stood: nothing is written."""
+    out = _node_page_link(mode, "  global.askConfirm = async (q, o) => { state.dataEpoch += 1; extra.asked = true; return true; };\n"
+                          "  buttons()[0].click(); await settle(); await settle(); await settle();")
+    assert out["extra"]["asked"] is True and out["posted"] == []
