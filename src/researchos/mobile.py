@@ -36,6 +36,8 @@ PROTOCOL_VERSION = 2
 PAIR_SECONDS = 600
 BODY_LIMIT = 256 * 1024
 RESPONSE_LIMIT = 8 * 1024 * 1024
+#: How long a client may stall: in the TLS handshake, and between two parts of its request. Each connection has its own thread for both.
+STALL_SECONDS = 5
 _TOKEN = re.compile(r'[A-Za-z0-9_-]{32,128}\Z')
 _ID = re.compile(r'[a-f0-9]{32}\Z')
 _HASH = re.compile(r'[a-f0-9]{64}\Z')
@@ -69,7 +71,8 @@ def _stamp() -> str:
 
 
 def allowed(method: str, target: str) -> bool:
-    if len(target) > 8192 or any(ord(c) < 32 for c in target):
+    # Only ASCII goes on the wire (the client percent-encodes); a request line with other characters would not be sent on by http.client.
+    if len(target) > 8192 or not target.isascii() or any(ord(c) < 32 for c in target):
         return False
     url = urlsplit(target)
     if url.scheme or url.netloc or url.fragment or not url.path.startswith('/api/'):
@@ -334,9 +337,11 @@ class Gateway(ThreadingHTTPServer):
 
     def get_request(self):
         raw, peer = super().get_request()
-        raw.settimeout(5)
+        raw.settimeout(STALL_SECONDS)
         try:
-            return self.context.wrap_socket(raw, server_side=True), peer
+            # No handshake here: this thread accepts every connection, and a client that stalls in the handshake (a scanner, a phone whose
+            # radio dropped) would hold all the later ones for as long as it likes. `process_request_thread` does it, in the client's own.
+            return self.context.wrap_socket(raw, server_side=True, do_handshake_on_connect=False), peer
         except BaseException:
             raw.close()
             raise
@@ -353,6 +358,11 @@ class Gateway(ThreadingHTTPServer):
 
     def process_request_thread(self, request, client_address):
         try:
+            try:
+                request.do_handshake()   # under the socket's timeout (get_request): a stalled client holds its own slot for that long and no more
+            except Exception:   # it did not begin TLS, or stopped, or is not what it says: nothing to answer, nothing to log
+                self.shutdown_request(request)
+                return
             super().process_request_thread(request, client_address)
         finally:
             self.slots.release()
@@ -390,7 +400,9 @@ class Handler(BaseHTTPRequestHandler):
             body = b''
             if method == 'POST':
                 length = self.headers.get('Content-Length', '')
-                if not length.isdigit() or int(length) > (4096 if pairing else BODY_LIMIT) or self.headers.get('Transfer-Encoding'):
+                # `isdigit` is true of a superscript two and `int` refuses it (also of thousands of digits): ASCII digits, and no more than nine
+                if (not (length.isascii() and length.isdigit()) or len(length) > 9 or int(length) > (4096 if pairing else BODY_LIMIT)
+                        or self.headers.get('Transfer-Encoding')):
                     raise MobileError('The request body is invalid or too large', 413)
                 body = self.rfile.read(int(length))
                 if len(body) != int(length):
@@ -407,8 +419,16 @@ class Handler(BaseHTTPRequestHandler):
                 status, media, raw = controller.forward(method, self.path, body, self.headers.get('X-ResearchOS-Lang', 'zh'))
                 self._send(status, media, raw)
         except MobileError as exc:
-            self._json(exc.status, {'message': str(exc), 'state': 'mobile_access'})
+            self._fail(exc.status, str(exc))
+        except ValueError:   # a request the checks above did not foresee (UnicodeError is one): it is not the phone's to crash the thread
+            self._fail(400, 'The request could not be read')
         except (OSError, ssl.SSLError):
+            self.close_connection = True
+
+    def _fail(self, status: int, message: str):
+        try:
+            self._json(status, {'message': message, 'state': 'mobile_access'})
+        except (OSError, ssl.SSLError):   # the peer is gone before it is told
             self.close_connection = True
 
     def do_GET(self):  # noqa: N802

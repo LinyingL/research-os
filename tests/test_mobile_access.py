@@ -4,9 +4,11 @@ import hashlib
 import http.client
 import json
 import shutil
+import socket
 import ssl
 import stat
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -310,3 +312,121 @@ def test_phone_attempt_and_assessment_writes_reject_an_old_project(phone, route)
                                    '/api/workspace/handback/confirm/extra'])
 def test_workflow_routes_do_not_enable_team_publishing_or_extra_actions(route):
     assert not mobile.allowed('POST', route)
+
+
+def _raw(controller, data, timeout=10):
+    """The bytes of an answer to `data` sent as it is over TLS (what the client library would refuse to send), read until the connection closes."""
+    sock = socket.create_connection(('127.0.0.1', controller.status()['port']), timeout=timeout)
+    tls = ssl._create_unverified_context().wrap_socket(sock, server_hostname='127.0.0.1')
+    try:
+        tls.sendall(data)
+        answer = b''
+        while True:
+            chunk = tls.recv(65536)
+            if not chunk:
+                return answer
+            answer += chunk
+    except (OSError, ssl.SSLError):
+        return answer
+    finally:
+        tls.close()
+
+
+def _status_of(answer):
+    return int(answer.split(b' ', 2)[1]) if answer.startswith(b'HTTP/') else None
+
+
+def test_connections_that_say_nothing_do_not_keep_the_phone_waiting(phone):
+    """Scenario: four plain TCP connections to the gateway's port that never start TLS (a port scanner, a phone whose radio dropped in the
+    middle of connecting). The handshake is the connection's own thread's, under its five seconds, so a paired phone that connects after them
+    is answered at once; when the accept loop did it, each of them held every later connection for five seconds."""
+    _, engine, controller = phone
+    _, paired = _pair(controller)
+    port = controller.status()['port']
+    assert _call(controller, 'GET', '/api/workspace', token=paired['token'])[0] == 200   # the engine's first read is slower than the rest
+    idle = [socket.create_connection(('127.0.0.1', port), timeout=30) for _ in range(4)]
+    try:
+        started = time.monotonic()
+        connection = http.client.HTTPSConnection('127.0.0.1', port, context=ssl._create_unverified_context(), timeout=3)
+        try:
+            connection.request('GET', '/api/workspace', headers={'Authorization': 'Bearer ' + paired['token']})
+            assert connection.getresponse().status == 200
+        finally:
+            connection.close()
+        assert time.monotonic() - started < 3
+    finally:
+        for sock in idle:
+            sock.close()
+
+
+def _free_slots(gateway):
+    taken = 0
+    while gateway.slots.acquire(blocking=False):
+        taken += 1
+    for _ in range(taken):
+        gateway.slots.release()
+    return taken
+
+
+def _slots_back(gateway, wait=5):
+    """Whether all sixteen slots are free (the connection threads may still be finishing, so it waits)."""
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if _free_slots(gateway) == 16:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_a_connection_that_stalls_in_the_handshake_is_let_go_and_gives_its_slot_back(phone, monkeypatch):
+    """Scenario: twenty clients each send the start of a TLS hello and stop (the gateway has sixteen slots). Each is closed from our side
+    after the handshake's time, none of them blocks another, and every slot is free again afterwards for the paired phone."""
+    _, engine, controller = phone
+    _, paired = _pair(controller)
+    gateway = controller.httpd
+    port = controller.status()['port']
+    monkeypatch.setattr(mobile, 'STALL_SECONDS', 0.3)
+    stalled = []
+    for _ in range(20):
+        sock = socket.create_connection(('127.0.0.1', port), timeout=30)
+        sock.sendall(b'\x16\x03\x01')
+        sock.settimeout(5)
+        stalled.append(sock)
+    try:
+        for sock in stalled:
+            try:
+                assert sock.recv(1) == b''
+            except ConnectionResetError:
+                pass
+        assert _slots_back(gateway)
+        assert _call(controller, 'GET', '/api/workspace', token=paired['token'])[0] == 200
+    finally:
+        for sock in stalled:
+            sock.close()
+
+
+@pytest.mark.parametrize('header', [b'\xb2', b'2' + b'9' * 5000, b'-1', b'1 2', b''], ids=['superscript', 'five-thousand-digits', 'minus', 'two-numbers', 'empty'])
+def test_a_length_that_is_not_a_number_is_answered_before_anyone_is_known(phone, capfd, header):
+    """Scenario: `POST /pair` with a Content-Length that `str.isdigit()` accepts and `int()` refuses (a superscript two, five thousand
+    digits) or that is no number at all. The gateway answers 413 and says nothing in the engine's log; before, the handler thread died
+    with a traceback and the peer got no answer, as often as it cared to ask."""
+    _, engine, controller = phone
+    answer = _raw(controller, b'POST /pair HTTP/1.1\r\nHost: x\r\nContent-Length: ' + header + b'\r\nConnection: close\r\n\r\n{}')
+    time.sleep(0.2)
+    assert _status_of(answer) == 413, answer[:200]
+    assert json.loads(answer.partition(b'\r\n\r\n')[2])['state'] == 'mobile_access'
+    assert 'Traceback' not in capfd.readouterr().err
+
+
+def test_a_target_that_is_not_ascii_is_refused_as_any_target_outside_the_list(phone, capfd):
+    """Scenario: a paired phone sends `GET /api/workspace?project=\\xe9` as it is (the real client percent-encodes). It is outside the list,
+    so 403 with the gateway's sentence; before, `http.client` raised on the encoding in the forwarding thread and the phone got nothing."""
+    _, engine, controller = phone
+    _, paired = _pair(controller)
+    head = b'GET /api/workspace?project=\xe9 HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ' + paired['token'].encode() + b'\r\nConnection: close\r\n\r\n'
+    answer = _raw(controller, head)
+    time.sleep(0.2)
+    assert _status_of(answer) == 403, answer[:200]
+    assert json.loads(answer.partition(b'\r\n\r\n')[2])['message'] == 'This action is not available on the phone'
+    assert 'Traceback' not in capfd.readouterr().err
+    assert not mobile.allowed('GET', '/api/workspace?project=\xe9') and mobile.allowed('GET', '/api/workspace?project=%C3%A9')
