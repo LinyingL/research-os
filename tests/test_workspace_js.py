@@ -3749,3 +3749,123 @@ console.log(JSON.stringify({prefill,saveBefore,posted,dirty:window.ROWorkspace.i
 """)
     assert out['prefill'] == {'description': 'Compare samples', 'result': 'Undecided', 'parents': []}
     assert not out['saveBefore'] and not out['posted'] and not out['dirty']
+
+
+# -- 23.6: the writing desk's one-off questions are asked in the page (task V18) ---------------------------------------
+_ASKED = r"""
+const asked=[];let answer=true,between=null;
+global.askConfirm=async(q,o)=>{asked.push([q,o]);if(between)await between();return answer;};
+"""
+_STALE = "between=async()=>{state.dataEpoch+=1;};"   # the project is not the one asked about any more when the answer comes
+
+
+def test_the_documents_questions_are_asked_in_the_page_as_a_discard_and_not_acted_on_when_stale():
+    out = run(_ASKED + r"""
+await window.ROWorkspace.load(root);await writeDocument('Unsaved words');
+const words=()=>byClass('ws-writing').value;
+answer=false;await find('新建笔记').click();await sleepTick();await window.ROWorkspace.openReport('research/overview.md');
+const no=words();
+answer=true;await window.ROWorkspace.openReport('research/overview.md');const opened=words();
+await writeDocument('More unsaved words');await find('新建笔记').click();await sleepTick();
+console.log(JSON.stringify({asked,no,opened,created:words()}));
+""")
+    q_new, q_open = "当前文档还没有保存。放弃这些修改并新建吗？", "当前文档还没有保存。放弃这些修改并打开另一份吗？"
+    assert [a[0] for a in out["asked"]] == [q_new, q_open, q_open, q_new] and all(a[1] == {"danger": True} for a in out["asked"])
+    assert out["no"] == "Unsaved words" and out["opened"] != "Unsaved words" and out["created"] == ""
+    stale = run(_ASKED + r"""
+await window.ROWorkspace.load(root);await writeDocument('Unsaved words');
+""" + _STALE + r"""
+await find('新建笔记').click();await sleepTick();await window.ROWorkspace.openReport('research/overview.md');
+console.log(JSON.stringify({asked:asked.length,words:byClass('ws-writing').value}));
+""")
+    assert stale == {"asked": 2, "words": "Unsaved words"}
+    conflict = r"""
+await window.ROWorkspace.load(root);await writeDocument('My unsaved paragraph');
+customPost=()=>Promise.reject(Object.assign(Error('external change'),{state:'workspace_conflict'}));
+await find('保存').click();await window.ROWorkspace.load(root,true);
+docs['research/overview.md'].content='Latest disk content';docs['research/overview.md'].revision='doc-latest';
+"""
+    out = run(_ASKED + conflict + r"""
+answer=false;await find('重新载入文件').click();await sleepTick();const no=byClass('ws-writing').value;
+answer=true;await find('重新载入文件').click();await sleepTick();
+console.log(JSON.stringify({asked,no,yes:byClass('ws-writing').value}));
+""")
+    assert out["asked"] == [["重新载入会放弃当前文档里尚未保存的修改，继续吗？", {"yes": "重新载入文件", "danger": True}]] * 2
+    assert out["no"] == "My unsaved paragraph" and out["yes"] == "Latest disk content"
+    out = run(_ASKED + conflict + _STALE + r"""
+await find('重新载入文件').click();await sleepTick();
+console.log(JSON.stringify({asked:asked.length,words:byClass('ws-writing').value}));
+""")
+    assert out == {"asked": 1, "words": "My unsaved paragraph"}
+
+
+def test_the_tasks_questions_are_asked_in_the_page_each_with_its_own_stale_check():
+    scene = _ASKED + _DONE_TASKS
+    out = run(scene + r"""
+const remove=()=>find('移除',rows()[1]);
+answer=false;await remove().click();await sleepTick();const kept=listed.tasks.length;
+answer=true;await remove().click();await sleepTick();
+const s0=saves().length,check=box(0);answer=false;check.checked=false;await check.emit('change');await sleepTick();const declined=[check.checked,saves().length-s0];
+answer=true;check.checked=false;await check.emit('change');await sleepTick();
+const form=field('任务');typed(form,'Half typed');answer=false;await find('编辑',rows()[0]).click();await sleepTick();const half=form.value;
+answer=true;await find('编辑',rows()[0]).click();await sleepTick();
+console.log(JSON.stringify({asked,kept,left:listed.tasks.map(x=>x.id),declined,done:doneMarks(),half,edited:field('任务').value}));
+""")
+    assert out["asked"] == [["移除这项任务吗？", {"yes": "移除", "danger": True}]] * 2 + [[DONE_QUESTION_ZH, {"yes": "标为未完成"}]] * 2 \
+        + [["放弃当前任务里尚未保存的填写吗？", {"danger": True}]] * 2
+    assert out["kept"] == 3 and out["left"] == ["t1", "t3"] and out["declined"] == [True, 0] and out["done"] == [False, False]
+    assert out["half"] == "Half typed" and out["edited"] == "Plan the run"
+    # the project changed, or the task is gone, while the question is open: nothing is removed, unmarked or opened
+    out = run(scene + _STALE + r"""
+await find('移除',rows()[1]).click();await sleepTick();const check=box(0);check.checked=false;await check.emit('change');await sleepTick();
+typed(field('任务'),'Half typed');await find('编辑',rows()[0]).click();await sleepTick();
+console.log(JSON.stringify({asked:asked.length,tasks:listed.tasks.length,saves:saves().length,text:field('任务').value}));
+""")
+    assert out == {"asked": 3, "tasks": 3, "saves": 0, "text": "Half typed"}
+    out = run(scene + r"""
+const gone=async()=>{listed.tasks=[];listed.tasks_revision='gone';await window.ROWorkspace.load(root,true);await sleepTick();};
+between=gone;await find('移除',rows()[1]).click();await sleepTick();
+console.log(JSON.stringify({asked:asked.length,saves:saves().length}));
+""")
+    assert out == {"asked": 1, "saves": 0}
+    out = run(scene + r"""
+const check=box(0);between=async()=>{listed.tasks[0].done=false;await window.ROWorkspace.load(root,true);await sleepTick();};
+check.checked=false;await check.emit('change');await sleepTick();
+console.log(JSON.stringify({asked:asked.length,saves:saves().length}));
+""")
+    assert out == {"asked": 1, "saves": 0}
+
+
+def test_the_files_questions_are_asked_in_the_page_as_destructive_and_not_acted_on_when_stale():
+    out = run(_ASKED + STORE_SCENE + r"""
+const post=()=>posted.filter(p=>p[0].includes('/store/')).map(p=>p[0]);
+const second=()=>byClass('ws-store-runs').children[1], release=()=>find(T('释放所有撤回备份'),store());
+answer=false;await buttonOf(second()).click();await release().click();await sleepTick();const declined=post();
+answer=true;await buttonOf(second()).click();await release().click();await sleepTick();
+const done=post();
+// the run's files are gone from the panel, or there is nothing left to release, when the answer comes
+const reopen=async()=>{await find(T('在设置里修改')).click();await find(T('在设置里修改')).click();await sleepTick();};
+const setUp=()=>{posted.length=0;Object.assign(storeInfo,{releasable:3,moved_runs:[{run:'r-9',task:'T',task_removed:false,date:'2026-10-21T09:40:03+02:00',size:MB,files:2}]});};
+setUp();await reopen();
+between=async()=>{Object.assign(storeInfo,{releasable:0,moved_runs:[]});await reopen();};
+await buttonOf(byClass('ws-store-runs').children[0]).click();await sleepTick();
+const staleDelete=post();
+setUp();between=null;await reopen();between=async()=>{Object.assign(storeInfo,{releasable:0,moved_runs:[]});await reopen();};
+await find(T('释放所有撤回备份'),store()).click();await sleepTick();
+console.log(JSON.stringify({asked:asked.slice(0,4),declined,done,stale:[staleDelete,post()]}));
+""")
+    assert out["asked"][0][1] == {"yes": "删除这些文件", "danger": True} and out["asked"][1][1] == {"yes": "释放所有撤回备份", "danger": True}
+    assert out["declined"] == [] and out["done"] == ["/api/agents/store/delete-moved", "/api/agents/store/release"]
+    assert out["stale"] == [[], []]
+    for setup, declined, posts in (("answer=false;", 0, 1), (_STALE, 0, 0)):
+        registered = run(_ASKED + _OUTPUTS + _GONE + setup + r"""
+const remove=()=>lost.all().find(e=>e.tagName==='BUTTON'&&e.textContent==='移除登记');
+await remove().click();await sleepTick();const declined=posted.length;
+answer=true;await remove().click();await sleepTick();
+console.log(JSON.stringify({asked,declined,posted:posted.length}));
+""")
+        assert registered["asked"][0] == ["移除这个文件的登记吗？文件本身不会改动。", {"yes": "移除登记", "danger": True}]
+        assert (registered["declined"], registered["posted"]) == (declined, posts)
+    for setup, started in (("", 1), (_STALE, 0)):   # the first run of an agent: asked once, plain; not started when the project changed
+        first = run(_ASKED + FIRST_RUN.replace("SETUP", setup).replace("confirmQuestions[0]", "asked[0]"))
+        assert first["started"] == started and first["question"][1] == {} and first["question"][0].endswith("要继续吗？")

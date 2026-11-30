@@ -4,6 +4,10 @@
   "use strict";
   function fillVars(s, v) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m; }); }
   function t(s, v) { var I = typeof window !== "undefined" && window.ROI18N; return I ? I.t(s, v) : fillVars(s, v); }
+  // 23.6: a question is asked in the page when app.html has askConfirm; this file run alone (the tests) asks the system box.
+  async function ask(question, opts) {
+    return typeof askConfirm === "function" ? askConfirm(question, opts) : window.confirm(question);
+  }
   function el(tag, cls, words) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -581,7 +585,11 @@
     renderEditor(previewing == null ? draft.revision != null || !editable() : previewing); renderNav();
   }
   async function openDocument(path, quiet, discard) {
-    if (!quiet && !discard && documentDirty() && !window.confirm(t("当前文档还没有保存。放弃这些修改并打开另一份吗？"))) return;
+    if (!quiet && !discard && documentDirty()) {
+      const asked = stamp(), before = draft;
+      if (!(await ask(t("当前文档还没有保存。放弃这些修改并打开另一份吗？"), { danger: true }))) return;
+      if (!live(asked) || draft !== before) return; // the project or the document changed while the question stood
+    }
     const token = ++docRequest, mark = stamp();
     const leaving = draft, leavingTitle = draft && draft.title, leavingContent = draft && draft.content, leavingResearch = draft && JSON.stringify(draft.researchContext);
     if (!quiet) status(ui && ui.docStatus, t("正在读取…"));
@@ -613,9 +621,13 @@
       else status(ui && ui.docStatus, errorWords(t("没能读取文档。"), err), "err");
     }
   }
-  function newDocument(kind) {
+  async function newDocument(kind) {
     if (!editable()) return;
-    if (documentDirty() && !window.confirm(t("当前文档还没有保存。放弃这些修改并新建吗？"))) return;
+    if (documentDirty()) {
+      const asked = stamp(), before = draft;
+      if (!(await ask(t("当前文档还没有保存。放弃这些修改并新建吗？"), { danger: true }))) return;
+      if (!live(asked) || draft !== before || !editable()) return; // the project or the document changed while the question stood
+    }
     docRequest += 1;
     setDraft({ kind: kind, title: "", content: "", revision: null });
     ui.title.focus();
@@ -855,7 +867,8 @@
       draft.researchBusy = false; control.disabled = false;
       status(feedback, errorWords(t("没能保存要点，当前填写已保留。"), err), "err");
       if (/conflict|revision|changed/.test(err.state || "")) feedback.append(button(t("重新载入要点"), async () => {
-        if (!window.confirm(t("重新载入会放弃尚未保存的要点，继续吗？"))) return;
+        if (!(await ask(t("重新载入会放弃尚未保存的要点，继续吗？"), { yes: t("重新载入要点"), danger: true }))) return;
+        if (!live(mark) || draft !== target) return; // the project or the document changed while the question stood
         try {
           const response = await apiGet("/api/workspace/research-record?report=" + encodeURIComponent(target.path) + "&project=" + encodeURIComponent(mark.project));
           if (!live(mark) || draft !== target) return;
@@ -936,8 +949,11 @@
   function documentConflict(err) {
     status(ui.docStatus, errorWords(t("文件已在其他地方修改，当前草稿已保留。"), err), "err");
     const row = el("div", "ws-conflict-actions");
-    row.append(button(t("保留草稿"), () => row.remove()), button(t("重新载入文件"), () => {
-      if (window.confirm(t("重新载入会放弃当前文档里尚未保存的修改，继续吗？"))) openDocument(draft.path, true, true);
+    row.append(button(t("保留草稿"), () => row.remove()), button(t("重新载入文件"), async () => {
+      const mark = stamp(), before = draft;
+      if (!(await ask(t("重新载入会放弃当前文档里尚未保存的修改，继续吗？"), { yes: t("重新载入文件"), danger: true }))) return;
+      if (!live(mark) || !draft || draft !== before) return; // the project or the document changed while the question stood
+      openDocument(draft.path, true, true);
     }));
     ui.docStatus.append(row);
   }
@@ -1020,14 +1036,20 @@
       const row = el("div", "ws-task" + (task.done ? " done" : ""));
       const check = keyed(input("checkbox"), "check:" + task.id); check.checked = !!task.done;
       check.setAttribute("aria-label", (task.done ? t("标为未完成") : t("标为完成")) + " " + task.text);
-      check.addEventListener("change", () => {
+      check.addEventListener("change", async () => {
         // DESIGN.md 19.6: clearing the done mark of a task that has a result record asks first (the list the page holds
         // now, not the row as drawn: the row is kept while a reply is typed). Declined, the box is ticked again and
         // nothing is saved. Ticking never asks.
         const now = (data.tasks || []).find((x) => x.id === task.id) || task;
-        if (!check.checked && now.report && !window.confirm(t("这项任务已经有报告。改回未完成后可以再次运行，再次运行会改写同一份报告。改回未完成吗？"))) {
-          check.checked = true;
-          return;
+        if (!check.checked && now.report) {
+          const mark = stamp();
+          if (!(await ask(t("这项任务已经有报告。改回未完成后可以再次运行，再次运行会改写同一份报告。改回未完成吗？"), { yes: t("标为未完成") }))) {
+            check.checked = true;
+            return;
+          }
+          // The poll may have redrawn the list: the same project, the task still there and still done.
+          const still = live(mark) && (data.tasks || []).find((x) => x.id === task.id);
+          if (!still || !still.done) return;
         }
         return mutateTasks(data.tasks.map((x) => x.id === task.id ? Object.assign({}, x, { done: check.checked }) : x));
       });
@@ -1050,9 +1072,15 @@
       wordsNodes[task.id] = words; rowNodes[task.id] = row;
       if (parseAgent(task.owner) || run) { sections[task.id] = agentSection(task); words.append(sections[task.id]); }
       outputNodes[task.id] = el("div", "ws-task-outputs"); words.append(outputNodes[task.id]); drawTaskOutputs(task);
-      const edit = keyed(button(t("编辑"), () => {
-        if (taskDirty() && !window.confirm(t("放弃当前任务里尚未保存的填写吗？"))) return;
-        taskDraft = { id: task.id, text: task.text, owner: task.owner || "", due: task.due || "", custom: false, contextReport: (task.context || {}).report || "", attempt: task.attempt || "", after: task.after || "" }; renderTasks(); ui.taskText.focus();
+      const edit = keyed(button(t("编辑"), async () => {
+        let at = task;
+        if (taskDirty()) {
+          const mark = stamp();
+          if (!(await ask(t("放弃当前任务里尚未保存的填写吗？"), { danger: true }))) return;
+          at = live(mark) && (data.tasks || []).find((x) => x.id === task.id); // the task as it stands after the question
+          if (!at) return;
+        }
+        taskDraft = { id: at.id, text: at.text, owner: at.owner || "", due: at.due || "", custom: false, contextReport: (at.context || {}).report || "", attempt: at.attempt || "", after: at.after || "" }; renderTasks(); ui.taskText.focus();
       }), "edit:" + task.id);
       const remove = keyed(button(t("移除"), () => removeTask(task)), "remove:" + task.id);
       named(edit, t("编辑：{task}", { task: task.text })); named(remove, t("移除：{task}", { task: task.text }));
@@ -1066,8 +1094,11 @@
   // The removal of a task, after its question; a task that continued the removed one now continues what that one continued.
   // True when the question was agreed to (the save follows, and may still fail: the caller looks at the list).
   async function removeTask(task) {
-    if (!window.confirm(t("移除这项任务吗？"))) return false;
-    await mutateTasks(data.tasks.filter((x) => x.id !== task.id).map((x) => x.after === task.id ? Object.assign({}, x, { after: task.after || null }) : x));
+    const mark = stamp();
+    if (!(await ask(t("移除这项任务吗？"), { yes: t("移除"), danger: true }))) return false;
+    const now = live(mark) && (data.tasks || []).find((x) => x.id === task.id); // the project and the task as they stand after the question
+    if (!now) return false;
+    await mutateTasks(data.tasks.filter((x) => x.id !== task.id).map((x) => x.after === task.id ? Object.assign({}, x, { after: now.after || null }) : x));
     return true;
   }
   function showTaskError() {
@@ -2835,8 +2866,11 @@
   // 移除登记: asked first, then the registration goes (the file stays), and the answer is read again for the counts.
   async function removeRegistration(task, item) {
     if (outputBusy[task.id] || !editable()) return;
-    if (!window.confirm(t("移除这个文件的登记吗？文件本身不会改动。"))) return;
     const mark = stamp();
+    if (!(await ask(t("移除这个文件的登记吗？文件本身不会改动。"), { yes: t("移除登记"), danger: true }))) return;
+    // The poll may have redrawn the row: the same project, still editable, nothing else under way, the file still registered.
+    const held = outputsOf(task);
+    if (!live(mark) || outputBusy[task.id] || !editable() || !held || !(held.entries || []).some((x) => x.path === item.path)) return;
     outputBusy[task.id] = true; outputNotes[task.id] = null; drawTaskOutputs(task);
     try {
       await apiPost("/api/outputs/unregister", { project: project(), report: task.report, path: item.path });
@@ -3068,7 +3102,8 @@
       const large = largeFilesWords(big);
       if (large) parts.push(large);
       parts.push(t("要继续吗？"));
-      if (!window.confirm(parts.join("\n\n"))) return false;
+      if (!(await ask(parts.join("\n\n"), {}))) return false;
+      if (!live(mark)) return false; // the project changed while the question stood
       confirmedAgents.add(agent.owner);
       return true;
     } finally { confirming = false; }
@@ -3653,8 +3688,10 @@
     const task = item.task_removed || !item.task ? t("任务已移除") : item.task;
     li.append(el("span", "ws-store-task", task), el("span", "ws-agent-quiet", whenWords(item.date)), el("span", "ws-agent-quiet", storeSize(item.size)),
       el("span", "ws-agent-quiet", t("{n} 个文件", { n: countText(item.files) })));
-    const remove = keyed(named(button(t("删除这些文件"), () => {
-      if (!window.confirm(t("要删除这次运行撤回时移走的 {n} 个文件吗？删除后无法恢复。", { n: countText(item.files) }))) return;
+    const remove = keyed(named(button(t("删除这些文件"), async () => {
+      const mark = stamp();
+      if (!(await ask(t("要删除这次运行撤回时移走的 {n} 个文件吗？删除后无法恢复。", { n: countText(item.files) }), { yes: t("删除这些文件"), danger: true }))) return;
+      if (!live(mark) || !storeInfo || !(storeInfo.moved_runs || []).some((x) => x.run === item.run)) return; // the run's files are still there
       storeAction("/api/agents/store/delete-moved", { run: item.run }, t("已删除。"), t("没能删除这些文件。"));
     }), t("删除这些文件：{task}", { task: task })), "store-delete:" + item.run);
     remove.disabled = storeBusy; li.append(remove);
@@ -3694,8 +3731,10 @@
       info.moved_runs.slice().reverse().forEach((item) => list.append(storeRunRow(item)));
       slot.append(list);
     }
-    const release = keyed(button(t("释放所有撤回备份"), () => {
-      if (!window.confirm(t("要释放这个项目所有的撤回备份吗？释放后，这些运行就不能再撤回了。正在运行的那一次保留自己的备份。"))) return;
+    const release = keyed(button(t("释放所有撤回备份"), async () => {
+      const mark = stamp();
+      if (!(await ask(t("要释放这个项目所有的撤回备份吗？释放后，这些运行就不能再撤回了。正在运行的那一次保留自己的备份。"), { yes: t("释放所有撤回备份"), danger: true }))) return;
+      if (!live(mark) || !storeInfo || storeInfo.converting || !storeInfo.releasable) return; // there is still something to release
       storeAction("/api/agents/store/release", {}, t("已释放。"), t("没能释放撤回备份。"));
     }), "store-release");
     release.disabled = storeBusy || !!info.converting || !info.releasable; slot.append(release);
