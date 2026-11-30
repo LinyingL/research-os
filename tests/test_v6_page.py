@@ -567,7 +567,7 @@ def test_a_copy_asks_the_9_4_question_in_the_dialog_and_nothing_is_written_until
     assert "const b = mkButton(label, \"btn\", () => answerWith(answer, status, buttons));" in situation
     answer = _function("answerForAdd")
     assert answer.index('apiPost("/api/projects/add", addBody())') < answer.index('apiPost("/api/project/resolve", { answer: answer })')
-    assert "if (ANSWER_CONFIRM[answer] && !window.confirm(ANSWER_CONFIRM[answer])) return;" in answer
+    assert "if (ANSWER_CONFIRM[answer] && !(await askConfirm(ANSWER_CONFIRM[answer]))) return;" in answer
 
     original = _research_folder(tmp_path / "original")
     project_identity.init_project(original)

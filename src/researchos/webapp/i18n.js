@@ -770,6 +770,7 @@
     "确认连线": "Confirm line",
     "提议这条连线": "Propose this line",
     "取消": "Cancel",
+    "确定": "OK",
     // The column beside the map (14.4), a proposal of a line, a line with a missing end; 21.4 and 21.6 name the column 等你处理
     // (it was 待办) and put it, with 进行中的尝试, under 现在在做什么 at the top of 项目首页.
     "等你处理": "Needs you",

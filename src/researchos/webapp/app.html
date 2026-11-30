@@ -391,6 +391,9 @@ body.no-project #records-btn, body.no-project .subnav, body.no-project .page-tit
 .add-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
 .add-confirm { border: 1px solid var(--ochre); background: var(--ochre-soft); padding: 0.7rem 0.9rem; font-size: 0.84rem; }
 .add-confirm .add-actions { margin-top: 0.55rem; }
+.confirm-scrim { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(38, 34, 27, 0.28); }
+.confirm-scrim .add-confirm { max-width: 28rem; margin: 1rem; }
+.confirm-scrim p { margin: 0; white-space: pre-line; }
 .add-result .notice { max-width: none; }
 
 /* 「推送到 GitHub…」 (DESIGN.md 11.3), in the side panel. */
@@ -7638,8 +7641,10 @@ function migrationResultNote(res) {
 }
 
 async function runMigration(answer, statusEl, buttons) {
-  if (answer === "not_mine" && !window.confirm(
-    "确定这些旧记录不属于这个项目？\n\n旧索引保持原样，不会被删除；这个文件夹以后不再提示它们。")) return;
+  const epoch = state.dataEpoch;
+  if (answer === "not_mine" && !(await askConfirm(
+    "确定这些旧记录不属于这个项目？\n\n旧索引保持原样，不会被删除；这个文件夹以后不再提示它们。"))) return;
+  if (epoch !== state.dataEpoch) return; // the project was switched while the question stood
   state.noticeBusy = true;
   buttons.forEach((b) => { b.disabled = true; });
   setStatus(statusEl, "", answer === "migrate" ? "正在迁移…（会重新扫描整个项目，可能要一会儿）" : "正在记下…");
@@ -7722,7 +7727,9 @@ function shrinkNotice(rec) {
 }
 
 async function answerShrink(answer, ids, n, statusEl, buttons) {
-  if (answer === "file" && !window.confirm("以文件为准？\n\n图谱会忘掉这 " + n + " 条连线确认，以 .researchos/judgements.toml 现在的内容为准。")) return;
+  const epoch = state.dataEpoch;
+  if (answer === "file" && !(await askConfirm("以文件为准？\n\n图谱会忘掉这 " + n + " 条连线确认，以 .researchos/judgements.toml 现在的内容为准。", { danger: true }))) return;
+  if (epoch !== state.dataEpoch) return; // the project was switched while the question stood
   state.noticeBusy = true;
   buttons.forEach((b) => { b.disabled = true; });
   setStatus(statusEl, "", "正在处理…");
@@ -7801,7 +7808,9 @@ function resolveNote(answer, res) {
 }
 
 async function answerSituation(answer, statusEl, buttons) {
-  if (ANSWER_CONFIRM[answer] && !window.confirm(ANSWER_CONFIRM[answer])) return;
+  const epoch = state.dataEpoch;
+  if (ANSWER_CONFIRM[answer] && !(await askConfirm(ANSWER_CONFIRM[answer]))) return;
+  if (epoch !== state.dataEpoch) return; // the project was switched while the question stood
   buttons.forEach((b) => { b.disabled = true; });
   setStatus(statusEl, "", "正在处理…");
   let res;
@@ -8445,7 +8454,7 @@ async function addDone(res) {
 // answer itself -- which, for a folder added from here, registers it under
 // the display name chosen above.
 async function answerForAdd(subject, answer, statusEl, buttons) {
-  if (ANSWER_CONFIRM[answer] && !window.confirm(ANSWER_CONFIRM[answer])) return;
+  if (ANSWER_CONFIRM[answer] && !(await askConfirm(ANSWER_CONFIRM[answer]))) return;
   if (!addDialogLive(subject) || addDialog.busy) return;
   buttons.forEach((b) => { b.disabled = true; });
   addDialog.busy = true;
@@ -8544,13 +8553,62 @@ function stopServiceQuestion(runs) {
   ].join("\n\n");
 }
 
+// 23.6: a question asked in the page, not by the system box. `text` and `yes` are already in the screen's language; `danger` makes the
+// confirming button the plain one and puts the focus on 取消. A page that cannot be drawn (the tests' stub documents, which have no
+// HTMLElement body) is answered by the native confirm, so a stub of it still decides; a real page always has the body.
+let confirmOpen = false;
+function askConfirm(text, opts) {
+  const o = opts || {};
+  if (!(typeof HTMLElement === "function" && document.body instanceof HTMLElement)) {
+    const ask = typeof window !== "undefined" && window.confirm ? window.confirm.bind(window) : confirm;
+    return Promise.resolve(!!ask(text));
+  }
+  if (confirmOpen) return Promise.resolve(false);
+  confirmOpen = true;
+  const opener = document.activeElement;
+  return new Promise((resolve) => {
+    const scrim = mk("div", "confirm-scrim"), box = mk("div", "add-confirm"), row = mk("div", "add-actions"), question = mk("p", null, text);
+    question.id = "confirm-text";
+    box.setAttribute("role", "alertdialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-labelledby", "confirm-text");
+    const close = (answer) => {
+      document.removeEventListener("keydown", onKey, true);
+      scrim.remove();
+      confirmOpen = false;
+      if (opener && opener !== document.body && opener.isConnected && !opener.disabled) opener.focus({ preventScroll: true });
+      resolve(answer);
+    };
+    const yes = mkButton(o.yes || t("确定"), "btn", () => close(true));
+    const no = mkButton(t("取消"), "ws-text-link", () => close(false));
+    yes.classList.toggle("btn-primary", !o.danger);
+    const onKey = (e) => {   // in the capture phase: the keys of this question do not reach the panel or the pages behind it
+      if (e.key === "Escape" || e.key === "Tab") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const at = [yes, no].indexOf(document.activeElement);
+        if (e.key === "Escape") close(false);
+        else (at < 0 ? (e.shiftKey ? no : yes) : at === 0 ? no : yes).focus();
+      } else if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); // a held key answers nothing
+    };
+    document.addEventListener("keydown", onKey, true);
+    scrim.addEventListener("click", (e) => { if (e.target === scrim) close(false); });
+    row.append(yes, no);
+    box.append(question, row);
+    scrim.appendChild(box);
+    document.body.appendChild(scrim);
+    (o.danger ? no : yes).focus();
+  });
+}
+
 document.getElementById("shutdown-btn").addEventListener("click", async () => {
   if (window.ROWorkspace && !ROWorkspace.mayLeave()) return;
   const btn = document.getElementById("shutdown-btn");
   btn.disabled = true;   // while the engine is asked who is still working
   const runs = await goingRuns();
   btn.disabled = false;
-  if (!window.confirm(stopServiceQuestion(runs))) return;
+  if (!(await askConfirm(stopServiceQuestion(runs), { yes: t("停止服务"), danger: true }))) return;
   btn.disabled = true;
   try {
     await apiPost("/api/shutdown", {});
