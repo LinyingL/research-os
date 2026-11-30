@@ -180,6 +180,13 @@ def test_small_text_on_the_clay_tint_is_ink_and_no_rule_sets_clay_text_on_it():
     assert both == []
 
 
+def test_the_primary_button_is_told_from_the_quiet_one_by_weight():
+    """DESIGN 21.8 (amended, task V18; 12.11: hierarchy is weight): `.btn-primary` is weight 600 and the plain `.btn` is not bold, so
+    the one primary button of a surface is picked out by more than its tint."""
+    assert _declarations(".btn-primary")["font-weight"] == "600"
+    assert _declarations(".btn").get("font-weight", "400") in ("400", "normal")
+
+
 def test_the_kind_label_of_figures_and_claims_has_room_for_the_english_word():
     """In English the label is 「Figure」 or 「Table」: its column is wide enough that it does not run into the thumbnail and the
     name (it was 1.6rem, the width of one Chinese character)."""

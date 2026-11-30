@@ -161,6 +161,8 @@
   (task V18, DESIGN 23.10).
 - Small grey, olive and ochre text is slightly darker so it is easier to
   read; nothing else about the palette changes (task V18, DESIGN 8.2).
+- The one primary button of a surface is set in a heavier weight so it is
+  easier to pick out (task V18, DESIGN 21.8).
 
 ## 1.0.0 — 2026-10-31
 

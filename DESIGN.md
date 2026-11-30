@@ -7084,7 +7084,9 @@ Nothing on disk is renamed: `research/results/`, `tasks.json`'s `report`,
 - **One primary action per page or panel** (*amended, B5-1*): a page, a side
   panel, a dialog and a popover are each a surface, and a surface has one
   primary button at most, the action named below, drawn as the primary button;
-  every other action is the quiet outline button; a control that only
+  every other action is the quiet outline button, and the primary one is set
+  in weight 600 (*amended, task V18*: hierarchy is weight, 12.11), the quiet
+  one in the plain weight; a control that only
   navigates -- it opens a place to look at and changes nothing, starts nothing
   -- is a text link (ink, underlined, `ws-text-link`): 打开交回, 打开详情页, 打开结果,
   打开定义卡, 查看文件, 修改历史, 运行日志, 当时的依据, 查看当时的内容, a proposal's 查看,
