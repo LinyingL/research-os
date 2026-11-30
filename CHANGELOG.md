@@ -136,6 +136,9 @@
   wrongly extracted, setting aside an unreadable position record) are
   now asked inside the page too, with the confirming button plain when
   something would be given up (task V18, DESIGN 23.6).
+- Ask the writing desk's, the LaTeX editor's and the desk's one-off questions
+  (removing, deleting, undoing, discarding) in the page, not the system box;
+  only "leave with unsaved changes?" still uses it (task V18, DESIGN 23.6).
 
 ## 1.0.0 — 2026-10-31
 
