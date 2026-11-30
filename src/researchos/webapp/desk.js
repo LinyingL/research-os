@@ -54,6 +54,11 @@
   function fillVars(s, v) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m; }); }
   function t(s, v) { var I = typeof window !== "undefined" && window.ROI18N; return I ? I.t(s, v) : fillVars(s, v); }
 
+  // 23.6: a question is asked in the page when app.html has askConfirm; this file run alone (the tests) asks the system box.
+  async function ask(question, opts) {
+    return typeof askConfirm === "function" ? askConfirm(question, opts) : window.confirm(question);
+  }
+
   // -- pure wording (loaded into node by tests/test_v8_u2.py) ------------------
 
   // A proposal's kind as its label, or null for a kind this page does not know.
@@ -2264,7 +2269,10 @@
   }
 
   async function removeLine(subject, l, proposing, btn, status) {
-    if (!window.confirm(proposing ? t("提议删除这条连线？PI 批准后它才会从路线图上消失。") : t("删除这条连线？它会从项目的记录里删去。"))) return;
+    const epoch = state.dataEpoch;
+    const yes = proposing ? await ask(t("提议删除这条连线？PI 批准后它才会从路线图上消失。"), { yes: t("提议删除这条连线") })
+      : await ask(t("删除这条连线？它会从项目的记录里删去。"), { yes: t("删除这条连线"), danger: true });
+    if (!yes || epoch !== state.dataEpoch || state.panelSubject !== subject) return; // the project or the panel changed while the question stood
     btn.disabled = true;
     setStatus(status, "", t("正在写入…"));
     try {

@@ -882,3 +882,25 @@ global.extra={again:!!find('保存修改','BUTTON'),submitDisabled:panelBody.all
     assert shown['extra'] == {'again': False, 'submitDisabled': True}
     assert any('尝试已保存，部分来源关联未成功' in line for line in shown['lines'])
     assert sum(path == '/api/attempts/write' for path, _ in shown['posted']) == 1
+
+
+@needs_node
+def test_23_6_removing_a_line_is_asked_in_the_page_and_not_done_when_the_project_changed_meanwhile():
+    """askConfirm gets the PI's question as destructive, the member's as plain, each naming its button; stale writes nothing."""
+    ask = ("global.queried = []; global.verdict = true; global.between = null;"
+           " global.askConfirm = async (q, o) => { queried.push([q, o]); if (between) await between(); return verdict; };")
+    pressed = """
+      await window.RODesk.openAttempt(%s);
+      verdict = false; find("%s").click(); await settle(); await settle();
+      global.extra = { no: posted.length };
+      verdict = true; find("%s").click(); await settle(); await settle(); await settle();
+      global.extra.yes = posted.length; global.extra.queried = queried;
+    """
+    for role, question, button, danger in (("pi", "删除这条连线？它会从项目的记录里删去。", "删除这条连线", True),
+                                           ("member", "提议删除这条连线？PI 批准后它才会从路线图上消失。", "提议删除这条连线", False)):
+        out = _run(_case(role), ask + pressed % (json.dumps(A16), button, button))
+        assert out["extra"]["no"] == 0 and out["extra"]["yes"] == 1 and out["asked"] == []
+        assert out["extra"]["queried"] == [[question, {"yes": button, **({"danger": True} if danger else {})}]] * 2
+        out = _run(_case(role), ask + "between = () => { state.dataEpoch += 1; };\n" + pressed.split("verdict = false")[0] % json.dumps(A16)
+                   + 'find("%s").click(); await settle(); await settle(); global.extra = { queried: queried.length };' % button)
+        assert out["extra"] == {"queried": 1} and out["posted"] == []

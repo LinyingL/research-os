@@ -721,3 +721,47 @@ def test_a_members_link_waiting_for_approval_is_not_counted_and_is_said_as_such_
     assert review["pendingRow"] == "|1 段有依据文件"
     assert "待批准" in review["pendingPage"] and "已找到" not in review["pendingPage"]
     assert review["onlyPending"] == ["", "1 段待批准"]
+
+
+# -- 23.6: the editor's one-off questions are asked in the page (task V18) --------------------------------------------
+_ASKED = r"""
+const out = {}, asked = []; let answer = true, between = null;
+global.askConfirm = async (q, o) => { asked.push([q, o]); if (between) await between(); return answer; };
+const closed = async () => { confirmAnswer = true; L.mayClose(); };   // the editor moved on while the question stood
+evidenceAnswer = () => ({revision: 'r1', links: [{link: 'pl-1', last: 'pe-1', quote: '显著', file: 'figure:figures/f1.png', note: null,
+  label: 'Li', at: null, state: 'found', from: 2, to: 4, candidates: [], file_missing: false}]});
+L.open('a.tex', {link: 'pl-1'}); await tick();
+gets.shift().res({path: 'a.tex', text: 'A 显著 b\n', revision: 'r1', line_ending: 'lf', read_only: false, read_only_reason: null, links: [], mains: []});
+await tick(); await tick(); await tick();
+const V = viewsMade[viewsMade.length - 1];
+"""
+_UNDO = r"""
+const typeAt = (text) => { V.dispatch({changes: {from: 0, insert: text}}); byClass('latex-editor').fire('keydown'); };
+typeAt('X'); button('保存').fire('click'); await tick(); posts.shift().res({revision: 'r2', changed: true, previous: 'r1'}); await tick(); await tick();
+typeAt('Y');   // unsaved again: undoing the save would drop it
+"""
+
+
+def _drive_editor(body: str) -> dict:
+    prelude = _DRIVER.split("const out = {};")[0] % {"cm": json.dumps(str(WEBAPP / "vendor" / "codemirror.js")),
+                                                     "latex": json.dumps(str(WEBAPP / "latex.js"))}
+    script = prelude + "(async () => {\n" + _ASKED + body + "\nconsole.log(JSON.stringify(out));\n})().catch((e) => { console.log(JSON.stringify({error: String(e && e.stack || e)})); });"
+    out = json.loads(subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, check=True, timeout=60).stdout.strip().splitlines()[-1])
+    assert "error" not in out, out.get("error")
+    return out
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_withdrawing_a_link_and_undoing_a_save_are_asked_in_the_page_as_destructive_and_not_done_when_stale():
+    undo = _drive_editor(_UNDO + r"""
+answer = false; button('撤销这次保存').fire('click'); await tick(); out.no = posts.length;
+answer = true; button('撤销这次保存').fire('click'); await tick(); out.yes = posts.map((p) => p.url); out.asked = asked;
+""")
+    assert undo == {"no": 0, "yes": ["/api/latex/undo"], "asked": [["撤销这次保存会丢掉还没保存的改动，仍要撤销吗？", {"yes": "撤销这次保存", "danger": True}]] * 2}
+    withdraw = _drive_editor(r"""
+answer = false; button('撤回关联').fire('click'); await tick(); out.no = posts.length;
+answer = true; button('撤回关联').fire('click'); await tick(); out.yes = posts.map((p) => p.url); out.asked = asked;
+""")
+    assert withdraw == {"no": 0, "yes": ["/api/latex/evidence/withdraw"], "asked": [["撤回这个依据文件的关联吗？", {"yes": "撤回关联", "danger": True}]] * 2}
+    for body in (_UNDO + "between = closed; button('撤销这次保存').fire('click');", "between = closed; button('撤回关联').fire('click');"):
+        assert _drive_editor(body + "\nawait tick(); out.posts = posts.length; out.asked = asked.length;") == {"posts": 0, "asked": 1}
