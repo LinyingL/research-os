@@ -10,6 +10,8 @@
   holds only its own connection (not every later one for five seconds each),
   and a malformed Content-Length or a request address that is not ASCII is
   answered with an error and no longer crashes the connection's thread.
+- A file or image request whose path has a NUL byte is refused (403) like a
+  path outside the project, not answered with an internal error.
 
 ## 1.0.0 — 2026-10-31
 

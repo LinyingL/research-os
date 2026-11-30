@@ -1614,6 +1614,17 @@ def _resolve_within_root(project_root: Path, rel_path: str) -> Path:
     return candidate
 
 
+def _resolve_requested(project_root: Path, rel_path: str) -> Path:
+    """`_resolve_within_root` for a path a client typed into a read (`GET /api/file`, `GET /api/workspace/asset`). No file of the project has
+    a NUL byte in its name and `Path.resolve()` raises ValueError for one, so it is refused as a path outside the project is (403), before
+    anything is read, and not left to the catch-all as a 500 with a logged exception. (The draft route answers it its own way,
+    `file_missing`, and calls `_resolve_within_root` itself.)"""
+    try:
+        return _resolve_within_root(project_root, rel_path)
+    except ValueError:
+        raise PathTraversalError(f"{rel_path!r} is not a usable path -- refusing") from None
+
+
 # -- /api/summary -------------------------------------------------------------
 
 
@@ -1880,7 +1891,7 @@ def github_link_payload(project_root: Path, target: Path) -> dict[str, Any] | No
 
 
 def file_payload(project_root: Path, rel_path: str, lang: str = "zh") -> dict[str, Any]:
-    target = _resolve_within_root(project_root, rel_path)
+    target = _resolve_requested(project_root, rel_path)
     if not target.is_file():
         if not target.exists():
             raise NotFoundError(f"no such file: {rel_path}")
@@ -4419,7 +4430,7 @@ class RceRequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/workspace/asset":
                 served = self._require_unblocked()
                 rel = (query.get("path") or [""])[0]
-                target = _resolve_within_root(served.root, rel)
+                target = _resolve_requested(served.root, rel)
                 media = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                          ".gif": "image/gif", ".webp": "image/webp"}
                 content_type = media.get(target.suffix.lower())
