@@ -7277,6 +7277,17 @@ Nothing on disk is renamed: `research/results/`, `tasks.json`'s `report`,
   reads every size and fails on a smaller one: `font-size` and the `font` shorthand token by
   token (a weight such as `600` before the size is not the size), rem, px and pt in any case, and
   a keyword, `calc`, `var`, `clamp`, `min` or `max` fails because it cannot be read.
+- **One scale of font sizes** (*amended, task V18*): the sizes of the page are 0.75 · 0.8 · 0.85 · 0.9 · 1 · 1.1 · 1.3 · 1.5 rem,
+  written as literal rem values (never `var()`, which the 12 px test above cannot read). Thirty-six different sizes were in use, many a hair
+  apart (27 of them in rem, 19 of those off the scale); they are being moved onto the scale file by file, and no new off-scale rem size may
+  be added: `tests/test_v16_b52_pages_js.py` counts the off-scale ones of the style block and of workspace.css in an allowance that
+  may only shrink (a lower count must be written down at once). The rule for the move: the nearest step, a tie going down unless that
+  takes the editor's small text under 12 px, and no single change over 0.6 px at the 16 px root. The mapping, with the largest change
+  in pixels: 0.76 → 0.75 (0.16), 0.78 → 0.8 (0.32), 0.82 → 0.8 (0.32), 0.83 → 0.85 (0.32), 0.84 → 0.85 (0.16), 0.86 → 0.85 (0.16),
+  0.88 → 0.9 (0.32), 0.92 → 0.9 (0.32), 0.98 → 1 (0.32), 1.02 → 1 (0.32), 1.08 → 1.1 (0.32), 1.12 → 1.1 (0.32). To be decided, since
+  the nearest step is more than 0.6 px away: 0.95 (0.8 px to 0.9 or to 1), 1.15 (0.8 to 1.1), 1.35 (0.8 to 1.3), 1.4 (1.6 to 1.3 or
+  1.5), 1.45 (0.8 to 1.5), 1.55 (0.8 to 1.5), 1.65 (2.4 to 1.5). Outside the scale and untouched by the test: px, `em`, per cent
+  and `inherit` (the canvas's 12 and 13 px, the inline-code `em`s listed above and the editor's page).
 - **Small fixes of B5** (checked in the browser at 1440 x 900 and at 900 x 700): the folder under a trace card
   is wrapped in a `<bdi>` inside the span that cuts it on the left (`direction: rtl`), so
   `00_Current/replication_v9/Data` is not drawn as `Current_00` with its leading digits at
