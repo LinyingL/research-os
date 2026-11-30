@@ -141,7 +141,18 @@ def test_list_materials_has_notes_results_and_tex_only(scene: Scene) -> None:
     assert set(rows) == {"research/notes/a.md", "research/results/r.md", "paper/main.tex"}
 
 
-@pytest.mark.parametrize("bad", ["../outside.md", "research/notes/../../x.md", "/etc/passwd", "research/overview.md",
+def test_the_research_question_and_plan_is_material_and_listed_first(scene: Scene) -> None:
+    assert "research/overview.md" not in [r["path"] for r in seminar.list_materials(scene.root)]
+    (scene.root / "research" / "overview.md").write_text("# My plan\n\nthe question\n", encoding="utf-8")
+    rows = seminar.list_materials(scene.root, "en")
+    assert rows[0]["path"] == "research/overview.md" and rows[0]["kind"] == "overview"
+    assert rows[0]["title"] == "Research question and plan" and rows[0]["size"] > 0
+    assert seminar.list_materials(scene.root)[0]["title"] == "研究问题与计划"
+    materials, _notices = seminar.read_materials(scene.root, ["research/overview.md", "research/notes/a.md"])
+    assert materials[0]["kind"] == "overview" and "the question" in materials[0]["text"]
+
+
+@pytest.mark.parametrize("bad", ["../outside.md", "research/notes/../../x.md", "/etc/passwd", "research/overview.md.bak",
                                  "research/tasks.json", "paper/data.csv", "README.md", "research/notes/sub/x.md",
                                  "research/notes/a.md\0", "", None, 7])
 def test_material_allow_list_refuses(scene: Scene, bad: object) -> None:
@@ -367,7 +378,7 @@ def test_report_structure(scene: Scene) -> None:
     assert lines[0] == f"# {title}"
     assert "Claude Code · claude-sonnet-5-5" in lines[2] and "模拟" in lines[2] and "不是真实的评审" in lines[2]
     assert body.index("## 材料") < body.index("## 总结") < body.index("## 完整发言")
-    assert "`research/notes/a.md`" in body and "something was cut" in body
+    assert "`research/notes/a.md`" in body and "- something was cut" in body and "⚠" not in body
     assert body.index("### 第一轮") < body.index("### 第二轮")
     assert "SAYS-mod" in body.split("## 总结")[1].split("## 完整发言")[0]
     for name, who in (("讨论人", "d"), ("审稿人", "r"), ("方法论专家", "m")):

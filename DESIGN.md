@@ -9612,7 +9612,7 @@ never the project), with `child_env`'s environment, in its own process group; th
 `claude-sonnet-5-5`; any name `labels.check_model` accepts is allowed. What is sent where: the question and the chosen files' text go to
 Anthropic through Claude Code, as any Claude Code run does (17.1); nothing else leaves the machine, and nothing is written to the project.
 
-Material: only notes (`research/notes/*.md`), reports (`research/results/*.md`) and the project's `.tex` files, listed by `workspace.overview` and
+Material: only the research question and plan (`research/overview.md`, listed first), notes (`research/notes/*.md`), reports (`research/results/*.md`) and the project's `.tex` files, listed by `workspace.overview` and
 `latex_edit.drafts`, read by `workspace._read` (no symbolic link, no path outside the project, UTF-8 text). A path of any other kind is refused
 whole, before anything is sent. At most 12 files and 120,000 characters in total: files after the twelfth are left out, the file that crosses the
 total is cut and the later ones are left out, each with a notice that names what was cut.

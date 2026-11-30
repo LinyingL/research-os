@@ -3,7 +3,7 @@ files, a moderator sums up, and the result is a report. Nothing here writes to t
 it yet; the roles are played by the locally installed Claude Code in one-shot print mode with every tool off and a
 fresh empty working folder, so the program can read and write no file of the project.
 
-`list_materials` / `read_materials` choose and read the material (notes, reports, `.tex` only, capped), `check_claude`
+`list_materials` / `read_materials` choose and read the material (the plan, notes, reports, `.tex` only, capped), `check_claude`
 finds the program and asks whether it is logged in, `run` plays the rounds, `report` writes the Markdown to save.
 """
 
@@ -93,6 +93,9 @@ def list_materials(root: str | Path, lang: str = "zh") -> list[dict[str, Any]]:
         for item in workspace.overview(root, lang)["documents"]:
             if item["kind"] in ("note", "result") and "error" not in item:
                 rows.append({"path": item["path"], "kind": item["kind"], "title": item["title"]})
+        if (root / workspace.OVERVIEW_PATH).is_file():  # the research question and plan comes first
+            rows.insert(0, {"path": workspace.OVERVIEW_PATH, "kind": "overview",
+                            "title": say("研究问题与计划", "Research question and plan", lang)})
         listing = latex_edit.drafts(root, lang)
         tex = [g["main"] for g in listing["groups"]] + [f for g in listing["groups"] for f in g["files"]] + listing["others"]
         rows += [{"path": r["path"], "kind": "tex", "title": Path(r["path"]).name} for r in tex if not r["cloud"]]
@@ -109,6 +112,8 @@ def list_materials(root: str | Path, lang: str = "zh") -> list[dict[str, Any]]:
 def _kind_of(rel: Any) -> str:
     if isinstance(rel, str) and rel.endswith(".tex"):
         return "tex"
+    if rel == workspace.OVERVIEW_PATH:
+        return "overview"
     if isinstance(rel, str) and workspace._DOCUMENT_RE.fullmatch(rel):  # noqa: SLF001
         return workspace._kind(rel)  # noqa: SLF001
     raise SeminarError("path", 400, f"Only notes, reports and .tex drafts of the project can be material: {rel!r}")
@@ -415,7 +420,7 @@ def report(question: str, model: str, materials: list[dict[str, Any]], outcome: 
                  lang, m=model), "",
              say("**问题：**", "**Question:**", lang) + " " + one_line, "", "## " + say("材料", "Material", lang), ""]
     lines += [f"- `{m['path']}`" for m in materials]
-    lines += [f"- ⚠ {n}" for n in outcome.get("notices", [])]
+    lines += [f"- {n}" for n in outcome.get("notices", [])]
     lines += ["", "## " + say("总结", "Summary", lang), "", outcome.get("summary") or "", "",
               "## " + say("完整发言", "Full statements", lang)]
     for rnd in (1, 2):
