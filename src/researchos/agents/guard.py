@@ -149,7 +149,7 @@ _PROGRAM_MODULE_RE = re.compile(r"-m\s+researchos\b", re.I)
 #: without a port, or the engine's port): `https://zenodo.org/api/records/...` is ordinary data.
 _API_RE = re.compile(r"(?<![\w.\-])(?:127(?:\.\d{1,3}){3}|localhost|0\.0\.0\.0|\[::1\])(?::[^/\s]*)?"
                      r"/api/(proposals|share|judgements|attempts|workspace|edges|mappings|records|github|"
-                     r"shutdown|settings|notes|papers|variables|projects|stata|agents)\b", re.I)
+                     r"shutdown|settings|notes|papers|variables|projects|stata|agents|mobile)\b", re.I)
 _RESEARCHOS_DIR_RE = re.compile(r"""(^|[\s'"/=(;&|`<>])\.(researchos|rce)(/|\s|$|['";&|)`>])""", re.I)
 _SSH_DIR_RE = re.compile(r"""(^|[\s'"/=(;&|`<>])\.ssh(/|\s|$|['";&|)`>])""", re.I)
 #: The variable that names Research OS's home (and the one it replaced): an agent has no use for either.

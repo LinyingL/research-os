@@ -152,6 +152,7 @@ from researchos import history, names, outputs, paths, research_records, workspa
 from researchos.agents import brief, guard, labels, profiles, runners, research_context
 from researchos.agents import runs as run_store
 from researchos.agents import snapshot, store
+from researchos.agents import reasoning
 from researchos.records import files as record_files
 from researchos.records import situation
 from researchos.records.lock import ProjectLockError
@@ -868,7 +869,7 @@ class AgentManager:
     # -- starting -------------------------------------------------------------------------------
 
     def start(self, root: Path, project_id: str, task_id: str, *, by: str | None, by_name: str | None,
-              lang: str) -> dict:
+              lang: str, reasoning_effort: object = ...) -> dict:
         """Run the agent that owns task `task_id`; returns the new run's summary at once
         (state `preparing`). Raises `AgentError`."""
         self._check_ids(project_id)
@@ -878,12 +879,17 @@ class AgentManager:
         if task is None:
             raise AgentError("task_missing")
         agent = self._agent_of(task)
+        try:
+            effort = profiles.reasoning_effort(agent) if reasoning_effort is ... else reasoning.check(
+                agent.runner, agent.model, reasoning_effort)
+        except ValueError as exc:
+            raise AgentError('invalid', str(exc), message_zh='这个模型不支持所选推理强度') from exc
         if task.get("done"):
             raise AgentError("task_done")
         found = self._check_runner(agent.runner)
         return self._launch(root, project_id, task, agent, found, by=by, by_name=by_name, lang=_lang(lang),
                             kind="start", parent=None, message=None, session=None,
-                            reasoning_effort=profiles.reasoning_effort(agent))
+                            reasoning_effort=effort)
 
     def reply(self, root: Path, project_id: str, run_id: str, message: str, *, by: str | None,
               by_name: str | None, lang: str) -> dict:

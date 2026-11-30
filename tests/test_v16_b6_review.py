@@ -209,7 +209,7 @@ def test_the_section_a_link_names_is_at_the_top_after_the_agents_list_has_drawn_
     out = _place("cold")
     assert out["agentsFilledIn"] is True
     assert out["afterFill"] is True and 0 <= out["targetOnScreen"] < 500          # the section is in the view, at its top as far as the content allows
-    assert out["observed"] == [["agents", "llm", "lookup", "language"]]      # every section above or below the target is watched
+    assert out["observed"] == [["agents", "llm", "lookup", "language", "phone"]]      # every section above or below the target is watched
 
 
 @needs_node

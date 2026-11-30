@@ -1,0 +1,9 @@
+{
+  "appId": "dev.researchos.mobile",
+  "appName": "Research OS",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

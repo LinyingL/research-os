@@ -519,6 +519,8 @@ GET_ROUTES: dict[str, tuple[str, str]] = {
     "/team.js": ("page", "/team.js"),
     "/routemap.js": ("page", "/routemap.js"),
     "/workspace.js": ("page", "/workspace.js"),
+    "/mobile.js": ("page", "/mobile.js"),
+    "/api/mobile/status": ("read", "/api/mobile/status"),
     "/workspace.css": ("page", "/workspace.css"),
     "/latex.js": ("page", "/latex.js"),
     "/vendor/": ("page", "/vendor/codemirror.js"),   # 22.0.1: an allow-listed vendored file, as bytes
