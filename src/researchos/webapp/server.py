@@ -3795,6 +3795,19 @@ class RceHTTPServer(ThreadingHTTPServer):
                 "last_scan": dict(last) if last else None,
             }
 
+    def after_document_saved(self, served: ServedProject, rel: str, revision: str, lang: str,
+                             *, scan: bool = True) -> tuple[Any, int]:
+        """What follows a saved research document, after the lock is released: (the officialness mark of the file,
+        the new generation); the project is rescanned unless `scan` is false."""
+        marks = workspace.local_annotations(served.root, {rel: revision}, lang)
+        generation = self.watcher.record_write(set())
+        if scan:
+            try:
+                self.start_scan(served)
+            except ApiError as exc:
+                logger.info("no immediate scan after writing a research document: %s", exc)
+        return marks["files"][rel], generation
+
     def start_scan(self, served: ServedProject) -> None:
         """Start the full scan of `served` in a background thread, or raise
         `AddProjectError` (a scan of it already running, a frozen pre-V5
@@ -4869,14 +4882,8 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                     revision = payload["tasks_revision"] if task_save else payload["revision"]
                 # The file is written and the lock released; the marks only decorate the answer, and a member's
                 # reads the shared folder (bounded in time) -- never under the project lock (DESIGN.md 18.3).
-                marks = workspace.local_annotations(served.root, {rel: revision}, self._lang())
-                payload["tasks_officialness" if task_save else "officialness"] = marks["files"][rel]
-                payload["generation"] = self.server.watcher.record_write(set())
-                if parsed.path.endswith("/document"):
-                    try:
-                        self.server.start_scan(served)
-                    except ApiError as exc:
-                        logger.info("no immediate scan after writing a research document: %s", exc)
+                payload["tasks_officialness" if task_save else "officialness"], payload["generation"] = (
+                    self.server.after_document_saved(served, rel, revision, self._lang(), scan=not task_save))
                 self._send_json(200, payload)
             elif parsed.path in ("/api/latex/save", "/api/latex/undo"):
                 # 22.1: a person's save of a `.tex`, or 撤销这次保存. A body over 4 MB is refused before it is read.
