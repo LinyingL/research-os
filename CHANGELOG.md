@@ -16,6 +16,86 @@
   for its TLS handshake and its whole request and is shut down after that, and
   one address holds at most eight of the sixteen connections, so the paired
   phone still gets in; a client that connects and drops no longer fills the log.
+- Add a LaTeX editor for the project's .tex drafts (task V17). **Edit** on a
+  draft's page, or on a row of the paper under **Figures and claims**, opens it
+  as a page of its own with **Save** and **Undo this save**, and links into the
+  files it brings in with \input. A save changes only the text that was edited,
+  keeps a backup of the replaced file, and refuses to overwrite a file that
+  changed elsewhere meanwhile, keeping what was typed. A file that is not
+  plain UTF-8 text, or that a script writes, opens read-only and says why.
+- Show **Manuscript** in the sidebar (⌘4 on the Mac) after **Figures and
+  claims**. It lists the project's .tex drafts, each main file with the files
+  it brings in sitting indented under it, with how many passages have a
+  supporting file; a path opens the editor, whose **Back** returns to the list.
+- Add **New draft** to **Manuscript**: start a Chinese paper, an English paper
+  or a chapter file in a folder of the project, with an optional title, and
+  have the editor open on it. A chapter can be added to its main file's \input
+  lines, before the appendix or the bibliography. Every new paper is A4.
+  A name TeX or the history cannot take is refused before anything is written.
+- Tie a passage of a draft to its supporting file: select text in the editor
+  and choose **Link a supporting file**, with a search over the project's
+  files and an optional note. The link is kept in the project's own record,
+  apart from the .tex, and the passage is found again after the text around it
+  changes, including a paragraph cut and pasted elsewhere. When its words
+  change it is marked **Needs review**; nothing moves until the researcher
+  chooses **Still holds**, **This is the passage** or **Withdraw the link**.
+- Show these links where they matter: a file's page lists **Passages it
+  supports** and opens the draft at each one; **Figures and claims** counts the
+  passages with supporting files and those that need review. A claim of the
+  paper that lies inside such a passage says "Supporting file declared by a
+  person", in a column of its own, and keeps its missing-source warning:
+  a declaration is not a source the app has seen.
+- In a team project, a member's link of a passage to a supporting file waits
+  as **Awaiting approval** in their working copy and goes to the PI at sync as
+  one **Supporting-file links** proposal; approving it adds the links to the
+  official record under the member's name, returning it takes them back, and
+  no conflict copy is left. Members should update before the PI's first link,
+  since an older engine refuses a snapshot that holds the new record.
+- Add **Export PDF** beside **Save** and on a draft's own page: one latexmk run
+  with pdfLaTeX, XeLaTeX or LuaLaTeX, chosen per main file, started only by the
+  researcher's click and confined by a macOS sandbox to the project, the TeX
+  installation and the fonts, with no network and no shell escape. The PDF goes
+  to the project's document folder and is listed as the draft's exported PDF;
+  a PDF that is not the last export is replaced only after asking. TeX is not
+  installed by Research OS.
+- Explain a failed export in plain words: the first errors with their file and
+  line, a link into the editor for each, a missing package, a package that
+  needs an external program, a file the sandbox refused, and characters the
+  font does not have, so that a PDF with gaps is not reported as clean.
+- Write in the editor like on a page: the text sits in a centred column, the
+  title block, abstract, headings, lists, formulas, figures with editable
+  captions and quiet chips stand in place of LaTeX commands, and the
+  word count and save state sit under the text. Typing, pasting and deleting
+  keep the file's LaTeX valid, and **Show code** at the top of the right column
+  shows the whole file as written; a file the edit view cannot show safely
+  opens as code and says why.
+- Show the page as the PDF prints it: headings, captions, figures, tables and
+  references numbered and named as the document's class and language do,
+  paragraphs indented and spaced as set, a PDF figure shown by its first page.
+- Fill in tables in the edit view like in Word: each cell is typed in place,
+  Tab and Shift-Tab move between cells (Tab in the last cell adds a row), a
+  paste from a spreadsheet fills the cells, and **Table** in the right column
+  adds and deletes rows and columns and sets the header, each one step of undo.
+  A table with merged cells stays code.
+- Add **Format** at the top of the editor's right column: bold, italic and
+  underline (⌘B, ⌘I, ⌘U), font and size, chapter, section and subsection
+  headings, alignment, quotes and page breaks, and inserting a figure from the
+  project's images, a table, a formula, a list, a footnote, a citation from the
+  project's .bib, a table of contents, a cross-reference or a web address.
+  Each writes the LaTeX the command would and is one step of undo.
+- Add **Layout** beside **Format**: paper, margins, columns, page numbers,
+  links, body size, line spacing, first-line indent, paragraph spacing,
+  heading numbering, caption names (Figure and Table, or their Chinese forms)
+  and figure and table numbering, and the **Document details** (title, author,
+  date) of the main file. Each is read from the preamble and changed in place
+  as one step of undo; a setting written by hand is shown with its line and
+  never overwritten.
+- Keep typing fast in a very long paper, and keep the editor's small text at
+  12 px or more.
+- A finished agent run is no longer recorded as 'ended without a result' when a
+  descendant sharing the output pipe writes into the middle of the result line;
+  the stream parser now recovers the program's JSON object from such a line
+  (task V18, DESIGN 17.3).
 
 ## 1.0.0 — 2026-10-31
 
