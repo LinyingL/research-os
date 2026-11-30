@@ -153,6 +153,9 @@
   the run log, what the undo cannot reach, and says plainly when a file was
   written back but does not match the copy from before the run, or when a new
   file is still in its place after being moved away (task V18, DESIGN 23.8).
+- The project home now refreshes without reading every note and report again
+  when nothing in them changed; a document edited a moment ago is always read
+  fresh (task V18, DESIGN 23.9).
 
 ## 1.0.0 — 2026-10-31
 
