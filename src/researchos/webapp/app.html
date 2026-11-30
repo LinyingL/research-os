@@ -167,11 +167,11 @@
   --line-strong: rgba(38, 34, 27, 0.32);
   --clay: #A64B2A;
   --clay-soft: #F1DCD0;
-  --ochre: #9A6E1F;
+  --ochre: #845E1A;
   --ochre-soft: #F0E3C4;
-  --olive: #6C7042;
+  --olive: #65693E;
   --olive-soft: #E4E6D4;
-  --gray: #736F63;
+  --gray: #69665B;
   --gray-soft: #E7E4DB;
   --font-serif: "Songti SC", "STSong", "Noto Serif SC", "SimSun", serif;
   --font-sans: "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -321,7 +321,7 @@ html[lang="en"] .pm-row .pm-sub { flex-basis: 100%; padding-left: 2.05rem; }
    the state is about the project, not about the page. */
 .project-state {
   font-size: 0.76rem;
-  color: var(--clay);
+  color: var(--ink);
   background: var(--clay-soft);
   border: 1px solid var(--clay);
   padding: 0.18rem 0.6rem;
@@ -349,7 +349,7 @@ html[lang="en"] .pm-row .pm-sub { flex-basis: 100%; padding-left: 2.05rem; }
 /* The in-view companion to the header state: product language where the
    error box would have been, with the engine's English on hover. */
 .state-note { border: 1px solid var(--clay); background: var(--clay-soft); padding: 0.9rem 1.1rem; font-size: 0.88rem; max-width: 640px; }
-.state-note .state-note-title { font-weight: 600; color: var(--clay); margin-bottom: 0.25rem; }
+.state-note .state-note-title { font-weight: 600; color: var(--ink); margin-bottom: 0.25rem; }
 .state-note p { margin: 0.3rem 0 0; color: var(--ink-soft); }
 
 /* 数据与代码's two ways of looking: the list and 关系图 (12.9). */
@@ -461,7 +461,7 @@ details.attempt-node > summary:focus-visible, details.script-node > summary:focu
 }
 .status-label.tone-olive { background: var(--olive-soft); color: var(--olive); }
 .status-label.tone-ochre { background: var(--ochre-soft); color: var(--ochre); }
-.status-label.tone-clay { background: var(--clay-soft); color: var(--clay); }
+.status-label.tone-clay { background: var(--clay-soft); color: var(--ink); }
 .status-label.tone-gray { background: var(--gray-soft); color: var(--gray); }
 .status-label.tone-plain { background: var(--paper-alt); color: var(--ink-soft); }
 .verdict-inline { display: inline-flex; align-items: baseline; gap: 0.35rem; flex-wrap: wrap; }
@@ -738,7 +738,7 @@ details[open] > .res-draft-summary .res-chevron { transform: rotate(90deg); }
 .lit-ref-open:hover { border-bottom-color: var(--ink); }
 
 .error-box { border: 1px solid var(--clay); background: var(--clay-soft); color: var(--ink); padding: 0.9rem 1.1rem; font-size: 0.88rem; }
-.error-box .error-title { font-weight: 600; color: var(--clay); margin-bottom: 0.25rem; }
+.error-box .error-title { font-weight: 600; color: var(--ink); margin-bottom: 0.25rem; }
 /* DESIGN.md 8.8 "Errors": an error that blocked an action shows its Chinese
    sentence, then a 「详情」 button that reveals the engine's raw text inline
    -- one click, never a hover (renderBlockingError). */
@@ -864,7 +864,7 @@ body.panel-resizing, body.panel-resizing * { cursor: col-resize !important; user
 .attempt-fold[open] > .res-draft-summary .res-chevron { transform: rotate(90deg); }
 .attempt-fold > .res-draft-summary { padding-left: 0; }
 .form-actions { display: flex; gap: 0.6rem; margin-top: 0.3rem; }
-.btn-primary { background: var(--ochre-soft); border-color: var(--ochre); }
+.btn-primary { background: var(--ochre-soft); border-color: var(--ochre); font-weight: 600; }
 .diff-label { font-size: 0.75rem; color: var(--ink-soft); margin: 0.6rem 0 0.2rem; } /* sentence case (13.4) */
 .diff-row { font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.5; padding: 0.45rem 0.6rem; border: 1px solid var(--line); overflow-x: auto; white-space: pre; }
 .diff-row.old { background: var(--gray-soft); border-color: var(--line-strong); }
@@ -956,7 +956,7 @@ body.canvas-mode main#main { max-width: none; padding: 0; display: flex; flex-di
 .cv-frame.tone-ochre .cv-frame-rect { stroke: var(--ochre); fill: var(--ochre-soft); }
 .cv-frame.tone-ochre .cv-frame-title { fill: var(--ochre); }
 .cv-frame.tone-clay .cv-frame-rect { stroke: var(--clay); fill: var(--clay-soft); }
-.cv-frame.tone-clay .cv-frame-title { fill: var(--clay); }
+.cv-frame.tone-clay .cv-frame-title { fill: var(--ink); }
 .cv-frame.tone-gray .cv-frame-rect { stroke: var(--gray); fill: var(--gray-soft); }
 .cv-frame.tone-gray .cv-frame-title { fill: var(--gray); }
 .cv-frame.tone-plain .cv-frame-rect { stroke: var(--line-strong); fill: var(--paper-alt); }
@@ -993,7 +993,7 @@ body.canvas-mode main#main { max-width: none; padding: 0; display: flex; flex-di
 .cv-note { position: absolute; left: 0; top: calc(100% + 6px); z-index: 1; width: max-content; max-width: min(36rem, calc(100vw - 48px)); font-size: 0.78rem; color: var(--ink-soft); background: var(--paper); padding: 0.1rem 0.45rem; pointer-events: none; }
 .cv-status {
   position: absolute; left: 72px; bottom: 12px; z-index: 4; max-width: calc(100% - 96px);
-  font-size: 0.76rem; color: var(--clay); background: var(--clay-soft); border: 1px solid var(--clay); padding: 0.1rem 0.55rem;
+  font-size: 0.76rem; color: var(--ink); background: var(--clay-soft); border: 1px solid var(--clay); padding: 0.1rem 0.55rem;
 }
 .cv-tip {
   position: absolute; z-index: 3; pointer-events: none; max-width: 22rem;
@@ -1063,7 +1063,7 @@ body.canvas-mode main#main { max-width: none; padding: 0; display: flex; flex-di
   position: absolute; bottom: 44px; left: 12px; z-index: 2; max-width: min(30rem, calc(100% - 24px));
   font-size: 0.78rem; color: var(--ink); background: var(--clay-soft); border: 1px solid var(--clay); padding: 0.4rem 0.65rem;
 }
-.cv-notice .cv-notice-title { color: var(--clay); font-weight: 600; }
+.cv-notice .cv-notice-title { color: var(--ink); font-weight: 600; }
 
 /* -- 路线图, the desk's route map (DESIGN.md 14.1, 14.2; drawn by routemap.js) --
    The attempts are the cards, toned by their verdict's status; the 「源自」
@@ -1164,7 +1164,7 @@ body.canvas-mode .notices { margin: 0; padding: 0.75rem 1rem; border-bottom: 1px
 .notice.warn { border-color: var(--ochre); background: var(--ochre-soft); }
 .notice.bad { border-color: var(--clay); background: var(--clay-soft); }
 .notice-title { font-weight: 600; margin-bottom: 0.15rem; }
-.notice.bad .notice-title, .state-note .notice-title { color: var(--clay); }
+.notice.bad .notice-title, .state-note .notice-title { color: var(--ink); }
 .notice p { margin: 0.3rem 0 0; color: var(--ink-soft); }
 .notice-close { float: right; margin-left: 0.6rem; background: none; border: none; cursor: pointer; color: var(--ink-soft); font: inherit; font-size: 0.78rem; line-height: 1.4; padding: 0; white-space: nowrap; }
 .notice-close:hover { color: var(--ink); }
@@ -1251,7 +1251,7 @@ body.canvas-mode .notices { margin: 0; padding: 0.75rem 1rem; border-bottom: 1px
 .var-chip.in-use { background: var(--olive-soft); color: var(--olive); }
 .var-chip.is-draft { background: var(--ochre-soft); color: var(--ochre); }
 .var-chip.dead { background: var(--gray-soft); color: var(--gray); }
-.var-chip.bad { background: var(--clay-soft); color: var(--clay); }
+.var-chip.bad { background: var(--clay-soft); color: var(--ink); }
 .var-chip.wait { background: var(--ochre-soft); color: var(--ochre); }
 .var-back { font: inherit; font-size: 0.82rem; color: var(--ink-soft); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; margin-bottom: 0.9rem; }
 .var-back:hover { color: var(--ink); }
