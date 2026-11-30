@@ -903,7 +903,7 @@ def test_relayout_asks_then_forgets_this_views_arrangement():
     pinned = {i: [k * 1000, 3000] for k, i in enumerate(PIPELINE_NODES)}
     run = _scenario("""
       enter(input.view);
-      C._relayout();
+      await C._relayout();
       await C._flushSave();
       return { pinned: S.pinned, positions: S.positions, auto: S.auto };
     """, view=_view("all", PIPELINE_NODES, PIPELINE_LINKS, positions=pinned))
@@ -1327,3 +1327,82 @@ def test_every_way_into_the_attempt_form_awaits_the_loader_first():
     assert "await revalidatePanel();" in refresh
     assert "await RONode.loadNode(views.node, true);" in refresh
     assert "openAttemptPanel" not in _APP_SRC
+
+
+# -- V18 23.6: the canvas's four questions are asked in the page ----------------------------------------------
+
+_HUMAN = {"id": "h1", "from": RAW, "to": PY16, "type": "reads", "human": True}
+_MACHINE = {"id": "m1", "from": RAW, "to": PY16, "type": "reads", "human": False, "src": "a", "dst": "b",
+            "extractor": "regex", "evidence_hint": "第 3 行"}
+_PAGE_ASKS = """
+const questions = [];
+global.refreshCurrentView = async () => {};
+function pageAnswers(answer, during) {
+  global.askConfirm = async (q, o) => { questions.push([q, o]); if (during) during(); return answer; };
+}
+"""
+# site: (script that does the guarded thing, the write it makes, the flag it asks with, the confirming label)
+_CANVAS_SITES = {
+    "relayout": ("await C._relayout(); await C._flushSave();", "/api/canvas/layout", True, "重新排列"),
+    "delete": ("await C._linkActions(S.data.links[0])[0].run();", "/api/mappings/delete", True, "删除标注"),
+    "reject": ("await C._linkActions(S.data.links[0]).find((a) => a.label === '标记为错误提取').run();",
+               "/api/edges/reject", True, None),
+    "set_aside": ("await C._setAsideLayout();", "/api/records/answer", False, None),
+}
+_CANVAS_STALE = {
+    "relayout": ["S.scope = 'attempt:z';", "S.project = '/another';"],
+    "delete": ["S.data.links = [];", "S.selectedLink = null;", "S.project = '/another';", "S.scope = 'attempt:z';"],
+    "reject": ["S.data.links = [];", "S.selectedLink = null;", "S.project = '/another';", "S.scope = 'attempt:z';"],
+    "set_aside": ["S.project = '/another';", "S.data.layout = { state: 'ok' };"],
+}
+
+
+def _site_run(site: str, answer: str, during: str = "", native: bool = False) -> dict[str, Any]:
+    link = _HUMAN if site == "delete" else _MACHINE
+    view = _view("all", [RAW, PY16], [link], positions={RAW: [1, 2]})
+    doing, url, _danger, _yes = _CANVAS_SITES[site]
+    ask = f"window.confirm = () => {{ global.asked = (global.asked || 0) + 1; return {answer}; }};" if native else f"pageAnswers({answer}, () => {{ {during} }});"
+    run = _scenario(_PAGE_ASKS + f"""
+      enter(input.view); S.selectedLink = {json.dumps(link['id'])};
+      {"S.data.layout = { state: 'unreadable', file: '.researchos/canvas.json' };" if site == "set_aside" else ""}
+      {ask}
+      {doing}
+      return {{ questions, pinned: S.pinned }};
+    """, view=view)
+    run["writes"] = [p["url"] for p in run["posts"] if (p["body"].get("reset") if site == "relayout" else p["url"] == url)]
+    return run
+
+
+@pytest.mark.parametrize("site", sorted(_CANVAS_SITES))
+def test_v18_the_canvas_asks_in_the_page_with_the_right_flag(site):
+    """The question goes to askConfirm; a destructive one asks with danger (and names the action where i18n.js
+    has the word), the set-aside of an unreadable record -- nothing lost -- with the default look."""
+    _doing, url, danger, yes = _CANVAS_SITES[site]
+    run = _site_run(site, "true")
+    (question, opts), = run["out"]["questions"]
+    opts = opts or {}
+    assert bool(opts.get("danger")) is danger and opts.get("yes") == yes
+    assert run["asked"] == 0  # the system box was not used
+    assert len(run["writes"]) == 1
+    if site == "relayout":
+        assert run["out"]["pinned"] is False
+
+
+@pytest.mark.parametrize("site", sorted(_CANVAS_SITES))
+def test_v18_a_no_in_the_page_or_in_the_system_box_leaves_the_canvas_as_it_was(site):
+    for native in (False, True):
+        run = _site_run(site, "false", native=native)
+        assert run["writes"] == [], (site, native)
+        if site == "relayout":
+            assert run["out"]["pinned"] is True
+    yes = _site_run(site, "true", native=True)
+    assert len(yes["writes"]) == 1 and yes["asked"] == 1
+
+
+@pytest.mark.parametrize("site, stale", [(s, c) for s in sorted(_CANVAS_STALE) for c in _CANVAS_STALE[s]])
+def test_v18_a_yes_after_the_subject_went_stale_does_nothing(site, stale):
+    """While the question stood open the view was left, the project changed, or the link / the unreadable record
+    went away (the 2-second poll redraws): the yes writes nothing."""
+    run = _site_run(site, "true", during=stale)
+    assert len(run["out"]["questions"]) == 1
+    assert run["writes"] == [], (site, stale)

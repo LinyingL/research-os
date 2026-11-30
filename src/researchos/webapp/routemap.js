@@ -47,6 +47,11 @@
   function fillVars(s, v) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m; }); }
   function t(s, v) { var I = typeof window !== "undefined" && window.ROI18N; return I ? I.t(s, v) : fillVars(s, v); }
 
+  // 23.6: a question is asked in the page when app.html has askConfirm; this file run alone (the tests) asks the system box.
+  async function ask(question, o) {
+    return typeof askConfirm === "function" ? askConfirm(question, o) : window.confirm(question);
+  }
+
   const SVG_NS = "http://www.w3.org/2000/svg";
   const CARD_W = 232;
   const CARD_H = 88;
@@ -774,8 +779,11 @@
 
     // 「重新排列」 (14.1, 8.4): forget this view's arrangement after asking,
     // lay it out afresh and fit.
-    function relayout() {
-      if (!m.data || !window.confirm(t("重新排列路线图？你在路线图上摆放的位置会被丢弃。"))) return;
+    async function relayout() {
+      if (!m.data) return;
+      const project = m.project;
+      if (!(await ask(t("重新排列路线图？你在路线图上摆放的位置会被丢弃。"), { yes: t("重新排列"), danger: true }))) return;
+      if (!m.data || m.project !== project) return; // another project's map came while the question stood
       m.local = {};
       m.saved = {};
       m.resetting = true;
@@ -949,9 +957,13 @@
     }
 
     async function removeLine(l) {
-      const ask = proposes() ? t("提议删除这条连线？PI 批准后它才会从路线图上消失。")
-        : t("删除这条连线？它会从项目的记录里删去。");
-      if (!window.confirm(ask)) return;
+      const key = lineKey(l.child, l.parent), project = m.project, proposed = proposes();
+      const answer = proposed ? await ask(t("提议删除这条连线？PI 批准后它才会从路线图上消失。"), { yes: t("提议删除这条连线") })
+        : await ask(t("删除这条连线？它会从项目的记录里删去。"), { yes: t("删除这条连线"), danger: true });
+      if (!answer) return;
+      // The poll may have redrawn the map: the same project, the line still there and still selected, the same way of removing it.
+      const now = lineOf(key);
+      if (m.project !== project || m.selectedLine !== key || !now || !canRemove(now) || proposes() !== proposed) return;
       selectLine(null);
       try {
         await writeLine("remove", l.child, l.parent);

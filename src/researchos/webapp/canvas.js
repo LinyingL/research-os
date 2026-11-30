@@ -86,6 +86,11 @@ window.RCECanvas = (function () {
   function fillVars(s, v) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m; }); }
   function t(s, v) { var I = typeof window !== "undefined" && window.ROI18N; return I ? I.t(s, v) : fillVars(s, v); }
 
+  // 23.6: a question is asked in the page when app.html has askConfirm; a module run alone (the tests) asks the system box.
+  async function ask(question, opts) {
+    return typeof askConfirm === "function" ? askConfirm(question, opts) : window.confirm(question);
+  }
+
   // -- Geometry (8.2 / 8.4) ---------------------------------------------------
   const NODE_W = 220;
   const TITLE_H = 26;
@@ -1513,9 +1518,11 @@ window.RCECanvas = (function () {
   // theirs), after asking -- it discards the researcher's own placement --
   // then lay the view out afresh and fit. The camera goes back to a fit
   // too: the view is as it was before anything was moved in it.
-  function relayout() {
+  async function relayout() {
     if (!cv.data) return;
-    if (!window.confirm("重新排列当前视图？\n\n将丢弃你在这个视图里摆放的位置。")) return;
+    const scope = cv.scope, project = cv.project;
+    if (!(await ask(t("重新排列当前视图？\n\n将丢弃你在这个视图里摆放的位置。"), { yes: t("重新排列"), danger: true }))) return;
+    if (!cv.data || cv.scope !== scope || cv.project !== project) return; // the view was changed while the question stood
     const slot = saveSlot();
     slot.reset = true;
     slot.positions = {};
@@ -2088,12 +2095,21 @@ window.RCECanvas = (function () {
     openCtxMenu(entry.link, e.clientX, e.clientY);
   }
 
+  // After a question stood open (the poll may have redrawn the view meanwhile): the same view of the same project, with this link
+  // still in it and still the selected one.
+  function linkStands(link, scope, project) {
+    return !!cv.data && cv.scope === scope && cv.project === project && cv.selectedLink === link.id
+      && cv.data.links.some((l) => l.id === link.id);
+  }
+
   async function deleteHumanLink(link) {
     if (!link.human || link.optimistic) return;
     const from = cv.nodes.get(link.from), to = cv.nodes.get(link.to);
     if (!from || !to) return;
-    if (!window.confirm("删除这条标注？\n\n" + assertionText(from, to, link.type) +
-      "\n\n它会从 .researchos/mappings.toml 中删去（删除前自动备份）。")) return;
+    const scope = cv.scope, project = cv.project;
+    if (!(await ask(t("删除这条标注？\n\n{assertion}\n\n它会从 .researchos/mappings.toml 中删去（删除前自动备份）。",
+      { assertion: assertionText(from, to, link.type) }), { yes: t("删除标注"), danger: true }))) return;
+    if (!linkStands(link, scope, project)) return;
     let res;
     try {
       res = await apiPost("/api/mappings/delete", { from: from.path, to: to.path, type: link.type });
@@ -2110,8 +2126,10 @@ window.RCECanvas = (function () {
 
   async function rejectMachineLink(link, note) {
     if (link.human || link.optimistic) return;
-    if (!window.confirm("把这条连线标记为错误提取？\n\n" + linkAssertion(link) + "\n" + link.evidence_hint +
-      "\n\n它会从关系图上消失，之后可以撤销。")) return;
+    const scope = cv.scope, project = cv.project;
+    if (!(await ask(t("把这条连线标记为错误提取？\n\n{assertion}\n{hint}\n\n它会从关系图上消失，之后可以撤销。",
+      { assertion: linkAssertion(link), hint: link.evidence_hint }), { danger: true }))) return;
+    if (!linkStands(link, scope, project)) return;
     const body = { src: link.src, dst: link.dst, type: link.type, extractor: link.extractor };
     try {
       await apiPost("/api/edges/reject", note ? Object.assign({ note: note }, body) : body);
@@ -2724,7 +2742,9 @@ window.RCECanvas = (function () {
   }
 
   async function setAsideLayout() {
-    if (!window.confirm("把无法读取的关系图位置记录移到 .researchos/backups/？\n\n文件不会被删除；之后移动卡片会开始一份新的记录。")) return;
+    const project = cv.project;
+    if (!(await ask(t("把无法读取的关系图位置记录移到 .researchos/backups/？\n\n文件不会被删除；之后移动卡片会开始一份新的记录。")))) return;
+    if (cv.project !== project || !layoutBlocked()) return; // another project is shown, or the record is readable again
     try {
       await apiPost("/api/records/answer", { file: "canvas", answer: "set_aside" });
     } catch (err) {
@@ -2809,6 +2829,7 @@ window.RCECanvas = (function () {
     _flushSave: flushSave,
     _applyPayload: applyPayload,
     _relayout: relayout,
+    _setAsideLayout: setAsideLayout,
     _keepCamera: keepCamera,
     _frameMembers: frameMembers,
     _checkConnection: checkConnection,

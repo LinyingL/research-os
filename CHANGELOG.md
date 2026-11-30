@@ -131,6 +131,11 @@
   given up, the confirming button is the plain one and the focus starts on
   Cancel; Esc and a click outside say no, and Tab stays in the question
   (task V18, DESIGN 23.6).
+- The questions on the route map, the relationship map and a node page
+  (rearranging, deleting or proposing to delete a line, marking a link as
+  wrongly extracted, setting aside an unreadable position record) are
+  now asked inside the page too, with the confirming button plain when
+  something would be given up (task V18, DESIGN 23.6).
 
 ## 1.0.0 — 2026-10-31
 
