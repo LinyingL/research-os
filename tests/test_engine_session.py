@@ -142,7 +142,7 @@ def test_every_post_route_is_refused_without_the_session_before_it_is_routed(eng
     """The check runs before routing: even an endpoint that does not exist answers 403 session_required, so
     the answer never tells a program which writes there are."""
     eng, _root = engine
-    for path in ("/api/shutdown", "/api/open", "/api/agents/runs", "/api/agents/store/release", "/api/agents/store/delete-moved", "/api/projects/switch", "/api/outputs/folders", "/api/outputs/variable", "/api/outputs/register", "/api/outputs/unregister", "/api/latex/save", "/api/latex/undo", "/api/latex/new", "/api/latex/evidence/link", "/api/latex/evidence/withdraw", "/api/attempts/draft/" + "0" * 32 + "/cancel", "/api/nope", "/"):
+    for path in ("/api/shutdown", "/api/open", "/api/agents/runs", "/api/agents/store/release", "/api/agents/store/delete-moved", "/api/projects/switch", "/api/outputs/folders", "/api/outputs/variable", "/api/outputs/register", "/api/outputs/unregister", "/api/latex/save", "/api/latex/undo", "/api/latex/new", "/api/latex/evidence/link", "/api/latex/evidence/withdraw", "/api/attempts/draft/" + "0" * 32 + "/cancel", "/api/seminar", "/api/seminar/" + "0" * 32 + "/cancel", "/api/nope", "/"):
         status, body = eng.post(path, {})
         assert (status, body["state"]) == (403, "session_required"), path
 
@@ -497,7 +497,8 @@ def test_a_live_engine_started_by_serve_refuses_a_write_without_the_session(tmp_
 #:             `<home>/graphs/<id>/share-fingerprints.json` that every officialness mark refreshes -- derived, in the
 #:             engine's own home, rewritten only when an entry changed from 18.4 item 4 on)
 #:   probe     a read that runs another program for what it says: read-only `git` (GIT_OPTIONAL_LOCKS=0),
-#:             `<runner> --version`, `opencode models`, `mdfind` for Zotero; none changes anything
+#:             `<runner> --version`, `opencode models`, `mdfind` for Zotero, and (24.2) `claude auth status` for the
+#:             seminar's readiness; none changes anything
 #:   recovers  reads, and also writes -- but only for a request that carries the session (the run list's recovery
 #:             of runs a gone engine left active)
 #:   tidies    reads, and also writes -- but only for a request that carries the session (the space panel's start of
@@ -549,6 +550,9 @@ GET_ROUTES: dict[str, tuple[str, str]] = {
     "/api/settings/lookup": ("read", "/api/settings/lookup"),
     "/api/attempts": ("read", "/api/attempts"),
     "/api/attempts/draft/": ("read", "/api/attempts/draft/" + "0" * 32),   # 16.5: a draft the POST started
+    "/api/seminar/materials": ("read", "/api/seminar/materials"),   # 24.2: the files a seminar can take
+    "/api/seminar/ready": ("probe", "/api/seminar/ready"),   # 24.2: `claude auth status`, asked before a seminar starts
+    "/api/seminar/": ("read", "/api/seminar/" + "0" * 32),   # 24.2: a seminar the POST started
     "/api/tree": ("read", "/api/tree"),
     "/api/lineage": ("read", "/api/lineage"),
     "/api/projects": ("read", "/api/projects"),
@@ -704,7 +708,8 @@ def test_no_get_route_writes_or_starts_anything_but_a_read_probe(audited):
             results[route] = status
             continue
         assert before == after, (route, sorted(set(before.items()) ^ set(after.items()))[:4])
-        assert set(started) <= {"git", "mdfind"}, (route, started)
+        # the readiness probe asks the (stub) Claude Code program; the stub's path does not exist, so nothing runs
+        assert set(started) <= {"git", "mdfind"} | ({"claude-code"} if route == "/api/seminar/ready" else set()), (route, started)
         if kind in ("page", "read"):
             assert not started or set(started) == {"git"}, (route, started)
         results[route] = status

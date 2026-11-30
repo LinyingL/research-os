@@ -169,6 +169,10 @@
   discuss a question about chosen notes, reports and .tex files through the
   installed Claude Code with all its tools off, and a moderator sums up. No
   page or route uses it yet.
+- Add the routes of the Seminar (研讨会, task V19, DESIGN 24.2): one seminar
+  per project plays in the background, can be asked for and cancelled by id
+  and kept ten minutes, and its report is saved as a new result when it is
+  done. No page uses them yet.
 
 ## 1.0.0 — 2026-10-31
 
