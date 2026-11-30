@@ -725,6 +725,68 @@ def test_13_2_every_request_names_the_language(roi18n, lang):
     assert sent[0][2]["Accept"] == "application/json" and sent[1][2]["Content-Type"] == "application/json"
 
 
+def _api_script(call: str, scenarios: str) -> str:
+    """Runs apiGet/apiPost (as served) against a scripted fetch; `scenarios` is JS that builds `out`."""
+    return (
+        "global.window = {};\nconst state = { projectMoved: false }; let notices = 0;"
+        " function renderNotices() { notices++; }\n"
+        "let reply = null; let seen = null;\n"
+        "global.fetch = async (path, init) => { seen = [path, init]; return reply(); };\n"
+        "const answer = (status, text) => () => ({ ok: status >= 200 && status < 300, status, text: async () => text });\n"
+        + _app_block("// -- The interface language (DESIGN.md 13.6)", "// -- Small shared state")
+        + _app_function("function apiError(") + _app_function("async function apiGet(")
+        + _app_function("async function apiPost(")
+        + f"const call = (p) => {call};\n"
+        "const settle = async (p) => { try { return { value: await call(p) }; }"
+        " catch (e) { return { message: e.message, status: e.status, state: e.state, plain: !('status' in e) }; } };\n"
+        "(async () => { const out = {};\n" + scenarios + "\nprocess.stdout.write(JSON.stringify(out)); })();\n"
+    )
+
+
+@needs_node
+@pytest.mark.parametrize("call", ["apiGet(p)", "apiPost(p, { a: 1 })"])
+def test_v18_api_requests_answer_and_refuse_the_same_way(call):
+    """Characterisation (task V18): what apiGet and apiPost hand back or throw, so folding their shared
+    body into one function changes nothing a caller can see."""
+    out = _node(_api_script(call, """
+      reply = answer(200, '{"x": 1}'); out.json = await settle('/p');
+      reply = answer(200, ''); out.empty = await settle('/p');
+      reply = answer(200, '{oops'); out.badOk = await settle('/p');
+      reply = answer(500, '<html>'); out.badRefused = await settle('/p');
+      reply = () => { throw new Error('boom'); }; out.network = await settle('/p');
+      reply = answer(500, ''); out.refusedEmpty = await settle('/p');
+      reply = answer(409, '{"error": "no", "state": "locked"}'); out.refusedBody = await settle('/p');
+      out.movedBefore = [state.projectMoved, notices];
+      reply = answer(409, '{"error": "gone", "state": "project_moved"}'); out.moved = await settle('/p');
+      await settle('/p'); out.movedAfter = [state.projectMoved, notices];
+      Object.defineProperty(window, 'ROI18N', { get() { throw new Error('lang'); } });
+      reply = answer(200, '{}'); out.langThrows = await settle('/p');
+    """))
+    assert out["json"] == {"value": {"x": 1}} and out["empty"] == {"value": None}
+    assert out["badOk"]["message"].startswith("无法把 /p 的响应解析为 JSON：") and out["badOk"]["plain"]
+    assert out["badRefused"]["message"].startswith("无法把 /p 的响应解析为 JSON：") and out["badRefused"]["plain"]
+    assert out["network"] == {"message": "请求 /p 时网络出错：boom", "plain": True}
+    assert (out["refusedEmpty"]["message"], out["refusedEmpty"]["status"]) == ("请求 /p 失败：HTTP 500", 500)
+    assert (out["refusedBody"]["message"], out["refusedBody"]["status"], out["refusedBody"]["state"]) == ("no", 409, "locked")
+    assert out["movedBefore"] == [False, 0]
+    assert out["moved"]["state"] == "project_moved" and out["movedAfter"] == [True, 1]  # said once, not per refusal
+    assert out["langThrows"] == {"message": "请求 /p 时网络出错：lang", "plain": True}  # building the request is inside the try
+
+
+@needs_node
+def test_v18_the_two_requests_send_exactly_these_fetch_arguments():
+    """GET: {headers: {Accept, lang}} -- no method, no body. POST: {method, headers: {Content-Type, lang}, body}
+    with the payload as JSON text, in this key order."""
+    out = _node(_api_script("(p.startsWith('/g') ? apiGet(p) : apiPost(p, { a: [1, 'é'] }))", """
+      reply = answer(200, '{}'); out.sent = [];
+      await settle('/g'); out.sent.push(seen); await settle('/q'); out.sent.push(seen);
+    """))
+    (gp, gi), (pp, pi) = out["sent"]
+    assert (gp, list(gi), list(gi["headers"]), gi["headers"]["Accept"]) == ("/g", ["headers"], ["Accept", "X-ResearchOS-Lang"], "application/json")
+    assert (pp, list(pi), list(pi["headers"]), pi["method"], pi["body"]) == (
+        "/q", ["method", "headers", "body"], ["Content-Type", "X-ResearchOS-Lang"], "POST", '{"a":[1,"é"]}')
+
+
 def _switch_run(lang: str, fail: bool) -> list:
     script = (
         "const calls = [];\n"
