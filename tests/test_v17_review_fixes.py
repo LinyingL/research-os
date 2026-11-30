@@ -763,7 +763,7 @@ def test_a_cut_preamble_and_a_persons_own_setting_are_said_plainly(column):
 def test_the_column_never_scrolls_sideways_and_a_choice_is_ink_not_ochre():
     css = (WEBAPP / "workspace.css").read_text(encoding="utf-8")
     assert ".latex-side .latex-format-select { width: auto; max-width: 100%; min-width: 0;" in css
-    assert ".latex-format-label { font-size: .76rem; color: var(--ink-soft); white-space: nowrap; }" in css
+    assert ".latex-format-label { font-size: .75rem; color: var(--ink-soft); white-space: nowrap; }" in css
     assert ".latex-grid-cell.is-on { background: var(--paper-alt); border-color: var(--ink); }" in css   # was: ochre (21.8)
     assert ".latex-file-name { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-sans); }" in css
 
