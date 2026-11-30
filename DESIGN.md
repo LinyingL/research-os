@@ -3899,6 +3899,36 @@ file that is not text. Decided the same day:
   model sees it by that path, and a refusal names it as typed. Outside the
   project it is `draft_file_outside`.
 
+### 16.5 The page asks for the draft (amends 16.3)
+
+The researcher, 2026-10-26: a draft from the paper took the model 95
+seconds, and the app's window gave up at 60 with 「请求 /api/attempts/draft
+时网络出错：Load failed」. The window is WebKit, which ends a request that
+has had no answer for 60 seconds (a WKWebView gave up at 61); the browser
+pane waits the full 300, so the check on a copy did not show it. Any draft
+longer than a minute failed this way in the app. Decided the same day: no
+request stays open while the model works.
+
+- `POST /api/attempts/draft` reads the chosen files and refuses at once,
+  exactly as before (every `draft_file_*`, `draft_no_files`,
+  `draft_too_many_files`, a blocked project). Otherwise it starts the
+  draft on a thread of its own and answers at once `202 {"draft": <id>,
+  "state": "running"}`, the id 32 random hex digits.
+- `GET /api/attempts/draft/<id>` answers `{"state": "running"}` while the
+  model works; then the draft as the POST used to answer it (`{fields,
+  dropped, model, cut}`, with `"state": "done"`), or its refusal with the
+  same code and status (`draft_too_long` 413, `draft_model_failed` 502).
+  A finished draft is kept 10 minutes, then dropped. An id the engine does
+  not know, or one started for another project, is `draft_unknown` (404),
+  and the form says 「没能生成草稿」.
+- The page asks every 2 seconds while 「正在请模型起草…」 shows, and stops
+  once the form is closed. 16.1's frozen form and written row apply when
+  the draft arrives, as before.
+- Nothing else changes: what the model is sent, the checks, the 300-second
+  wait for the model, the request going past any proxy, nothing written.
+  The draft lives in the engine's memory only; quitting the app drops it.
+  The GET is a read (18.1): it writes nothing and starts nothing.
+
 ## Section 17 — AI agents carry out tasks (task V13)
 
 The researcher, 2026-10-21: a task's owner may be an AI agent installed on

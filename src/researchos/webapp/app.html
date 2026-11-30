@@ -4191,6 +4191,10 @@ function draftErrorText(err) {
   }
 }
 
+// 16.5: how often the page asks for a draft the POST started. No request
+// waits on the model: the app's WebKit window gives one up after 60 seconds.
+const DRAFT_POLL_MS = 2000;
+
 // 12.13: a disclosure's quiet line chevron, the one node.js draws -- parsed
 // from markup, so the page names no namespace address.
 function chevronIcon() {
@@ -4307,12 +4311,24 @@ function attemptDraftBlock(inputs, attempts, proposing, columns) {
     const language = draftLanguage(attempts);
     if (language) body.language = language;
     try {
-      fill(await apiPost("/api/attempts/draft", body));
+      const d = await draftOutcome(await apiPost("/api/attempts/draft", body));
+      if (d) fill(d);
     } catch (err) {
       setFormStatus(status, "err", draftErrorText(err), err);
     }
     busy = false;
     sync();
+  }
+  // 16.5: the POST started the draft; ask for it until it is no longer running.
+  // Null once the form is closed: there is nothing left to fill.
+  async function draftOutcome(started) {
+    let d = started;
+    while (d && d.state === "running") {
+      await new Promise((r) => setTimeout(r, DRAFT_POLL_MS));
+      if (box.isConnected === false) return null;
+      d = await apiGet("/api/attempts/draft/" + encodeURIComponent(started.draft));
+    }
+    return d;
   }
   function fill(d) {
     // 16.1: a draft that arrives while the preview is made or stands is not put into the frozen form.

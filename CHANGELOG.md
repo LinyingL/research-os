@@ -96,6 +96,11 @@
   descendant sharing the output pipe writes into the middle of the result line;
   the stream parser now recovers the program's JSON object from such a line
   (task V18, DESIGN 17.3).
+- Draft a new attempt's description from the chosen files in the background:
+  **Generate draft** now starts the work and the page asks for the result every
+  two seconds, so a draft that takes the model longer than a minute no longer
+  fails with "Load failed" in the app's window; a refusal about the chosen
+  files is still said at once (task V18, DESIGN 16.5).
 
 ## 1.0.0 — 2026-10-31
 

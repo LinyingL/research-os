@@ -548,6 +548,7 @@ GET_ROUTES: dict[str, tuple[str, str]] = {
     "/api/settings/llm": ("read", "/api/settings/llm"),
     "/api/settings/lookup": ("read", "/api/settings/lookup"),
     "/api/attempts": ("read", "/api/attempts"),
+    "/api/attempts/draft/": ("read", "/api/attempts/draft/" + "0" * 32),   # 16.5: a draft the POST started
     "/api/tree": ("read", "/api/tree"),
     "/api/lineage": ("read", "/api/lineage"),
     "/api/projects": ("read", "/api/projects"),

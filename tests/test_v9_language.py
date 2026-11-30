@@ -2728,11 +2728,16 @@ def test_16_the_draft_block_fills_only_empty_cells_and_never_a_frozen_form():
 
 
 _DRAFT_WORD = r"""
-const sent = [];
-let reply = null;
-global.apiGet = async (path) => path === "/api/settings/llm"
-  ? { base_url: "http://127.0.0.1:1234/v1", model: "prism-ml/bonsai-27b", saved: {}, where: "this_mac", host: "127.0.0.1" }
-  : { nodes: [] };
+const sent = [], asked = [], waits = [];
+let reply = null, polls = [];
+const realTimeout = setTimeout;
+global.setTimeout = (fn, ms) => { if (ms) waits.push(ms); return realTimeout(fn, 0); };
+global.apiGet = async (path) => {
+  if (path.startsWith("/api/attempts/draft/")) { asked.push(path); const next = polls.shift(); return typeof next === "function" ? next() : next; }
+  return path === "/api/settings/llm"
+    ? { base_url: "http://127.0.0.1:1234/v1", model: "prism-ml/bonsai-27b", saved: {}, where: "this_mac", host: "127.0.0.1" }
+    : { nodes: [] };
+};
 global.apiPost = async (path, body) => { sent.push(body); return reply(); };
 (async () => {
   const out = {};
@@ -2746,11 +2751,15 @@ global.apiPost = async (path, body) => { sent.push(body); return reply(); };
   path.value = "/Users/me/论文重建/Currency_Resilience_EN_IREF.docx";
   await path.fire("keydown", key("Enter"));
   out.chips = chips.children.map((c) => c.textContent);
-  reply = () => ({ fields: { description: { text: "Non-inferiority tests", sources: ["Currency_Resilience_EN_IREF.docx"] },
-    result: { text: "Settlement shows no contraction", sources: ["Currency_Resilience_EN_IREF.docx"] } },
-    dropped: {}, model: "prism-ml/bonsai-27b", cut: ["Currency_Resilience_EN_IREF.docx"] });
+  // 16.5: the POST starts the draft; the page asks for it until it is done.
+  reply = () => ({ draft: "ab12", state: "running" });
+  polls = [{ state: "running" }, { state: "done",
+    fields: { description: { text: "Non-inferiority tests", sources: ["Currency_Resilience_EN_IREF.docx"] },
+      result: { text: "Settlement shows no contraction", sources: ["Currency_Resilience_EN_IREF.docx"] } },
+    dropped: {}, model: "prism-ml/bonsai-27b", cut: ["Currency_Resilience_EN_IREF.docx"] }];
   await go.fire("click");
   out.sent = sent.slice();
+  out.asked = [asked.slice(), waits.slice()];
   out.cells = [desc.value, result.value];
   out.form = form.children.map((c) => c.tag === "div" ? c.textContent : c.tag);
   out.status = status.textContent;
@@ -2760,6 +2769,16 @@ global.apiPost = async (path, body) => { sent.push(body); return reply(); };
     await go.fire("click");
     out.refused.push([status.textContent, status.err]);
   }
+  // The model's refusal comes from asking; once the form is closed the page stops asking.
+  reply = () => ({ draft: "cd34", state: "running" });
+  polls = [() => { throw apiError("/api/attempts/draft/cd34", { status: 502 }, { error: "x", state: "draft_model_failed" }); }];
+  await go.fire("click");
+  out.refused.push([status.textContent, status.err]);
+  asked.length = 0;
+  polls = [{ state: "running" }];
+  block.el.isConnected = false;
+  await go.fire("click");
+  out.closed = [asked.length, go.disabled];
   process.stdout.write(JSON.stringify(out));
 })();
 """
@@ -2769,16 +2788,21 @@ global.apiPost = async (path, body) => { sent.push(body); return reply(); };
 def test_16_4_a_word_document_typed_whole_goes_as_typed_and_a_refusal_names_it():
     """16.4 on the page: a Word document's whole path stays as typed on its chip and in the request (the
     engine names it by its path in the project); the drafted cells name it so, a cut one says only its
-    beginning was read; a Word file the preview cannot read is 「没能读取」, a PDF keeps 「不是文本文件」."""
+    beginning was read; a Word file the preview cannot read is 「没能读取」, a PDF keeps 「不是文本文件」.
+    16.5: the page asks for the started draft every 2 seconds, takes the model's refusal from that answer,
+    and stops asking once the form is closed."""
     out = _draft_run(None, _DRAFT_DOM + _app_function("function apiError(") + _DRAFT_WORD)
     assert out["chips"] == ["/Users/me/论文重建/Currency_Resilience_EN_IREF.docx 去掉"]
     assert out["sent"] == [{"files": ["/Users/me/论文重建/Currency_Resilience_EN_IREF.docx"]}]
+    assert out["asked"] == [["/api/attempts/draft/ab12"] * 2, [2000, 2000]]  # 16.5: every 2 seconds until done
     assert out["cells"] == ["Non-inferiority tests", "Settlement shows no contraction"]
     assert out["form"] == ["textarea", "模型：prism-ml/bonsai-27b · 参考文件：Currency_Resilience_EN_IREF.docx",
                            "textarea", "模型：prism-ml/bonsai-27b · 参考文件：Currency_Resilience_EN_IREF.docx"]
     assert out["status"] == "已填入「做了什么」。 已填入「结果」。 较长的文件只读了开头。"
     assert out["refused"] == [["没能读取 /Users/me/论文重建/broken.docx", "draft_file_unreadable"],
-                              ["slides.pdf 不是文本文件，模型读不了", "draft_file_not_text"]]
+                              ["slides.pdf 不是文本文件，模型读不了", "draft_file_not_text"],
+                              ["没能从模型得到草稿：请确认 LM Studio 的本地服务已启动、模型已载入", "draft_model_failed"]]
+    assert out["closed"] == [0, False]
     english = _draft_run("en", "process.stdout.write(JSON.stringify(draftErrorText(Object.assign(new Error('x'),"
                          " { state: 'draft_file_unreadable', file: 'paper.docx' }))));\n")
     assert english == "Could not read paper.docx"
