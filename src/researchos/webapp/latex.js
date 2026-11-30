@@ -42,6 +42,11 @@
   function fillVars(s, v) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m; }); }
   function t(s, v) { var I = typeof window !== "undefined" && window.ROI18N; return I ? I.t(s, v) : fillVars(s, v); }
 
+  // 23.6: a question is asked in the page when app.html has askConfirm; this file run alone (the tests) asks the system box.
+  async function ask(question, opts) {
+    return typeof askConfirm === "function" ? askConfirm(question, opts) : window.confirm(question);
+  }
+
   // The vendored scripts the editor needs, in load order, and the global each one sets.
   const VENDOR_SCRIPTS = [{ src: "/vendor/codemirror.js", global: "ROCodeMirror" }];
 
@@ -5445,7 +5450,11 @@
   async function undoSave() {
     const me = ed;
     if (!me || !me.lastSave || me.busy) return;
-    if (dirty() && !window.confirm(t("撤销这次保存会丢掉还没保存的改动，仍要撤销吗？"))) return;
+    if (dirty()) {
+      const saved = me.lastSave;
+      if (!(await ask(t("撤销这次保存会丢掉还没保存的改动，仍要撤销吗？"), { yes: t("撤销这次保存"), danger: true }))) return;
+      if (ed !== me || me.lastSave !== saved || me.busy) return; // the editor, its save to undo or its work changed while the question stood
+    }
     me.busy = true; me.ui.save.disabled = true;
     try {
       const r = await apiPost("/api/latex/undo", { project: state.currentPath, path: me.path, revision: me.lastSave.revision, previous: me.lastSave.previous });
@@ -5803,7 +5812,8 @@
       const when = window.RODesk && RODesk.whenWords ? RODesk.whenWords(l.at, new Date()) : "";
       li.appendChild(mk("p", "node-sub", [l.label, when].filter(Boolean).join(t("，"))));
       const withdraw = mkButton(t("撤回关联"), "ws-text-link", async () => {
-        if (withdraw.disabled || !window.confirm(t("撤回这个依据文件的关联吗？"))) return;
+        if (withdraw.disabled || !(await ask(t("撤回这个依据文件的关联吗？"), { yes: t("撤回关联"), danger: true }))) return;
+        if (ed !== me || me.panel !== key || withdraw.disabled || me.acting) return; // the panel was redrawn or the editor closed while the question stood
         withdraw.disabled = true;   // one click, one entry
         if (!await act(me, "withdraw", () => [{ link: l.link }], t("已撤回关联"))) withdraw.disabled = false;
       });
