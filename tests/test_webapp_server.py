@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import os
 import re
 import threading
@@ -977,6 +978,21 @@ def test_http_file_traversal_dotdot_returns_403(live_server):
 def test_http_file_traversal_absolute_returns_403(live_server):
     status, _ = _get(live_server[0], "/api/file?path=" + urllib.parse.quote("/etc/passwd"))
     assert status == 403
+
+
+@pytest.mark.parametrize("route,name", [("/api/file", "hello.txt"), ("/api/workspace/asset", "pic.png")])
+def test_http_a_nul_byte_in_a_path_is_refused_like_a_path_outside_the_project(live_server, caplog, route, name):
+    """`?path=` with a %00 in it (the phone's gateway lets the escape through) made `Path.resolve()` raise ValueError, which fell to the
+    catch-all: 500 and a logged exception. It is answered as a path outside the project is (403, `{"error": ...}`), nothing is read -- the file
+    each spelling would name if the path were cut at the NUL is there, and is not served -- and the log has no exception."""
+    base_url, project = live_server
+    (project / name).write_bytes(b"not for you")
+    outside_status, outside_body = _get(base_url, route + "?path=" + urllib.parse.quote("../../etc/passwd"))
+    assert outside_status == 403
+    for spelling in (name + "\x00", "\x00" + name, "sub/\x00/../" + name, name + "\x00.png"):
+        status, body = _get(base_url, route + "?path=" + urllib.parse.quote(spelling))
+        assert (status, set(body)) == (outside_status, set(outside_body)), spelling
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
 
 
 def test_http_open_returns_501_on_non_macos(live_server, monkeypatch):
