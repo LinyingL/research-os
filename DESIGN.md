@@ -9441,3 +9441,21 @@ poll of the writing desk keeps its own pace and wording. Tests: `tests/test_v14_
 
 A draft's wait (16.5) is the one wait the page ends itself: after 10 minutes, on 「不等了」, or at the third failed ask in a row (an
 answer that refuses ends it at once). The engine is told, best effort, except when it is not answering. Tests: `test_v9_language.py` (`test_v18_*`).
+
+### 23.5 The side panel says what it is and keeps the focus in hand
+
+The side panel (`#panel`) is a dialog that is not modal: `role="dialog"`, `aria-modal="false"` and `aria-labelledby="panel-title"`, the one
+title element, which is never rebuilt, so the relation holds on every draw. It is not modal because the page behind it stays in use (the
+route map beside an attempt's panel, 14.3), so there is no focus trap, no overlay beyond the scrim 21.8 already has, no `inert`. The title
+has `tabindex="-1"`: a script can give it the focus, Tab never lands on it, and when it has the focus by keyboard it wears the ring of
+every other control (1 px ink, `:focus-visible`), never a mark of its own.
+A panel that opens with another subject (`openPanel`, the test the scroll to the top of 21.8 uses: not the subject already on screen)
+moves the focus to the title, without scrolling; the control that had the focus then is the opener, kept if it is a real control outside
+the panel and, while the panel stays open, replaced only by a new subject that comes from the page behind, not by one from a link in the
+panel or 返回. The subject on screen drawn again (a save, a status, the form's preview step) does not move the focus. Closing (关闭, Esc,
+the scrim, or any `closePanel`, after the question about half-typed words has been answered yes) gives the focus back to the opener if it
+is still in the page and can take it; if it is gone, was never there (a click on a page that holds no focus), or the focus has already
+moved to another control of the page, nothing is moved and no other target is invented.
+Esc already closed the panel through `closePanel` (21.8: 关闭 and Escape are deliberate) and still does, so it hands the focus back too.
+Not done: that Esc ignores a key a nested widget has taken or typed during IME composition is not added here. Tests:
+`tests/test_v16_b52_pages_js.py` (`focus`, `labelled dialog`). Not tried with VoiceOver or in the app window.
