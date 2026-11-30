@@ -1388,6 +1388,7 @@
     not_recorded: () => t("目录内容未完整记录，无法安全撤回"),
     changed_since: () => t("运行之后又改动过"), no_copy: () => t("没有运行前的副本"), in_cloud: () => t("文件只在云端"),
     kept: () => t("你选择保留"), protected: () => t("属于 Research OS 的记录文件夹或 git，撤回不会动它"),
+    verify_failed: () => t("写回后内容和运行前的副本对不上，没有算作已恢复"), move_failed: () => t("移走后原处仍有文件，没有算作已移走"),
   };
   const PRIVACY = {
     "deepseek-harness": () => t("DeepSeek Harness 会把它读到的项目内容发送给 DeepSeek。"),
@@ -2716,6 +2717,23 @@
     });
     return list;
   }
+  // What an undo cannot reach (23.8): the engine's `uncovered` as quiet sentences under one heading, after the lists, in the engine's
+  // order. A kind this page does not know is left out; with nothing to say there is no block, and no heading.
+  function uncoveredBlock(list) {
+    const git = { head: () => t("当前提交"), branch: () => t("当前分支"), refs: () => t("分支或标签") };
+    const lines = (Array.isArray(list) ? list : []).map((u) => {
+      const k = u && u.kind, n = u ? { n: countText(u.count) } : {};
+      if (k === "picture_incomplete") return t("项目里的文件超过 {limit} 个，运行前后的记录不完整，可能有改动没有列在这里。", { limit: countText(u.limit) });
+      if (k === "copies_stopped") return t("{n} 个文件没有留副本：这次运行的副本已经到了 {size} 的上限。", Object.assign(n, { size: storeSize(u.budget) }));
+      if (k === "too_large") return t("{n} 个文件超过 {size}，运行前没有留副本，不能恢复（见上面写着「没有运行前的副本」的文件）。", Object.assign(n, { size: storeSize(u.limit) }));
+      const what = k === "git_changed" && Array.isArray(u.changed) ? u.changed.filter((c) => byCode(git, c, () => "")).map((c) => git[c]()).join(t("、")) : "";
+      return what ? t("这次运行改了 git 的状态（{what}），撤回不会动 git。", { what: what }) : "";
+    }).filter(Boolean);
+    if (!lines.length) return null;
+    const box = el("div", "ws-run-group");
+    box.append(el("h4", "ws-run-heading", t("这次撤回覆盖不到")), ...lines.map((words) => el("p", "ws-agent-quiet", words)));
+    return box;
+  }
   function noteBlock(note) {
     const box = el("div", "ws-agent-note");
     box.setAttribute("role", "status");
@@ -2724,6 +2742,8 @@
     if (note.skipped && note.skipped.length) {
       box.append(el("p", "ws-agent-quiet", t("这些文件没有动：")), skippedList(note.skipped));
     }
+    const uncovered = uncoveredBlock(note.uncovered);
+    if (uncovered) box.append(uncovered);
     return box;
   }
   function setNote(taskId, words, kind, extra) {
@@ -3246,6 +3266,8 @@
     if (remove.length) box.append(undoGroup(st, "undo-remove", t("移走（{n}）", { n: remove.length }),
       [el("p", "ws-agent-quiet", t("移到这次运行的文件夹里，不会删除。")), list(remove)]));
     if (cannot.length) box.append(undoGroup(st, "undo-cannot", t("撤不回的文件（{n}）", { n: cannot.length }), [skippedList(cannot)]));
+    const uncovered = uncoveredBlock(open.plan.uncovered);
+    if (uncovered) box.append(uncovered);
     if (items.length) {
       kept.textContent = t("没勾选的文件会保持现状，之后这次运行就不能再撤回它们了。");
       box.append(count, kept);
@@ -3263,7 +3285,7 @@
       failed: t("没能撤回这次运行。"), reload: true, after: () => { st.undo = null; closeReply(st); },
       done: (res) => {
         const n = (res && res.restored ? res.restored.length : 0) + (res && res.removed ? res.removed.length : 0), skipped = (res && res.skipped) || [];
-        setNote(task.id, t("撤回了 {n} 个文件的改动。", { n: n }), skipped.length ? "" : "ok", { skipped: skipped });
+        setNote(task.id, t("撤回了 {n} 个文件的改动。", { n: n }), skipped.length ? "" : "ok", { skipped: skipped, uncovered: res && res.uncovered });
       },
     });
   }
@@ -3373,6 +3395,8 @@
       const group = el("div", "ws-run-group");
       group.append(el("h4", "ws-run-heading", t("这些文件没有动：")), skippedList(d.revert.skipped)); box.append(group);
     }
+    const uncovered = d.revert && uncoveredBlock(d.revert.uncovered);
+    if (uncovered) box.append(uncovered);
     if (d.leftovers > 0) box.append(el("p", "ws-agent-quiet", t("程序结束后还有 {n} 个它启动的进程在运行，已一并结束。", { n: d.leftovers })));
     if (typeof d.cost_usd === "number") {
       box.append(el("p", "ws-agent-quiet", t("费用约 {cost} 美元。", { cost: d.cost_usd.toFixed(d.cost_usd < 0.1 ? 3 : 2) })));
