@@ -7279,8 +7279,9 @@ Nothing on disk is renamed: `research/results/`, `tasks.json`'s `report`,
   a keyword, `calc`, `var`, `clamp`, `min` or `max` fails because it cannot be read.
 - **One scale of font sizes** (*amended, task V18*): the sizes of the page are 0.75 · 0.8 · 0.85 · 0.9 · 1 · 1.1 · 1.3 · 1.5 rem,
   written as literal rem values (never `var()`, which the 12 px test above cannot read). Thirty-six different sizes were in use, many a hair
-  apart (27 of them in rem, 19 of those off the scale); they are being moved onto the scale file by file, and no new off-scale rem size may
-  be added: `tests/test_v16_b52_pages_js.py` counts the off-scale ones of the style block and of workspace.css in an allowance that
+  apart (27 of them in rem, 19 of those off the scale); the sizes of the mapping below have been moved onto it (steps C2 to C4 of V18); seven
+  values are still off it, 0.95, 1.15, 1.35, 1.4, 1.45, 1.55 and 1.65, because their nearest step is more than 0.6 px away, and no new
+  off-scale rem size may be added: `tests/test_v16_b52_pages_js.py` counts the off-scale ones of the style block and of workspace.css in an allowance that
   may only shrink (a lower count must be written down at once). The rule for the move: the nearest step, a tie going down unless that
   takes the editor's small text under 12 px, and no single change over 0.6 px at the 16 px root. The mapping, with the largest change
   in pixels: 0.76 → 0.75 (0.16), 0.78 → 0.8 (0.32), 0.82 → 0.8 (0.32), 0.83 → 0.85 (0.32), 0.84 → 0.85 (0.16), 0.86 → 0.85 (0.16),

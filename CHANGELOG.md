@@ -163,6 +163,8 @@
   read; nothing else about the palette changes (task V18, DESIGN 8.2).
 - The one primary button of a surface is set in a heavier weight so it is
   easier to pick out (task V18, DESIGN 21.8).
+- Text sizes across the page now come from one short scale; no size moved
+  by more than a third of a pixel (task V18, DESIGN 21.8).
 
 ## 1.0.0 — 2026-10-31
 

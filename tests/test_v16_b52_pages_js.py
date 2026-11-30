@@ -149,8 +149,7 @@ _TYPE_SCALE = (0.75, 0.8, 0.85, 0.9, 1.0, 1.1, 1.3, 1.5)
 #: allowance is empty it is deleted and the scale alone holds. The existing rule (21.8: nothing under 12 px, 0.75rem) has no list of its own
 #: to keep -- these are all 0.75rem or more -- so no value is here for it.
 _OFF_SCALE_ALLOWED = {
-    "app.html": {0.83: 1, 0.84: 28, 0.86: 26, 0.88: 12, 0.92: 3, 0.95: 5, 0.98: 2, 1.02: 1, 1.08: 1,
-                 1.15: 2, 1.35: 1, 1.4: 1, 1.45: 1},
+    "app.html": {0.95: 5, 1.15: 2, 1.35: 1, 1.4: 1, 1.45: 1},
     "workspace.css": {0.95: 5, 1.55: 2, 1.65: 2},
 }
 
