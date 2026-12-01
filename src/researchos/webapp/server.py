@@ -812,7 +812,7 @@ from typing import Any, Callable, Iterator
 from researchos import addproject, cloud, db, docx_preview, dta, github, githubpush, handbacks, inventory, lineage, migration, names, newproject, now_doing, officialness, outputs, paths, people, task_groups, workspace
 from researchos import settings as settings_mod
 from researchos import latex_edit, latex_export, research_records
-from researchos import mobile, phone_network
+from researchos import mobile, phone_network, seminar
 from researchos.agents import labels as agent_labels
 from researchos.agents import manager as agent_manager
 from researchos.agents import profiles as agent_profiles
@@ -1265,6 +1265,14 @@ class DraftError(ApiError):
         self.state = "draft_" + code
         if file is not None:
             self.extra = {"file": file}
+
+
+class SeminarApiError(ApiError):
+    """A 研讨会 refusal (DESIGN.md 24.2): `state` is `seminar_<code>`, `message` the sentence for the page."""
+
+    def __init__(self, exc: seminar.SeminarError) -> None:
+        super().__init__(str(exc))
+        self.status, self.state, self.extra = exc.status, exc.state, {"message": str(exc)}
 
 
 class ReadOnlyError(ApiError):
@@ -3743,6 +3751,7 @@ class RceHTTPServer(ThreadingHTTPServer):
         self.mobile: mobile.Controller | None = None
         # 16.5: the attempt drafts being made; no thread starts until one is.
         self.drafts = DraftJobs()
+        self.seminars = seminar.Jobs()  # 24.2: the 研讨会 being held
         # 17.3: roots whose agent run ended while another project was served
         # (realpaths); the next switch to one of them scans it once.
         self.__pending_scans: set[str] = set()
@@ -3794,6 +3803,33 @@ class RceHTTPServer(ThreadingHTTPServer):
                 "scanning": dict(running) if running else None,
                 "last_scan": dict(last) if last else None,
             }
+
+    def after_document_saved(self, served: ServedProject, rel: str, revision: str, lang: str,
+                             *, scan: bool = True) -> tuple[Any, int]:
+        """What follows a saved research document, for the document route and the seminar's report alike, after the
+        lock is released: (the officialness mark of the file, the new generation); the project is rescanned."""
+        marks = workspace.local_annotations(served.root, {rel: revision}, lang)
+        generation = self.watcher.record_write(set())
+        if scan:
+            try:
+                self.start_scan(served)
+            except ApiError as exc:
+                logger.info("no immediate scan after writing a research document: %s", exc)
+        return marks["files"][rel], generation
+
+    def save_seminar_report(self, root: Path, lang: str, title: str, markdown: str) -> dict[str, Any]:
+        """The seminar's report as a new result (24.2). Runs on the seminar's thread: `write_guard` takes the project
+        lock, which is per thread and cross-process, and `after_document_saved` only takes the watcher's own lock,
+        as every request thread does; nothing here reads the request. Refused when another project is served now."""
+        with self.write_guard(human=True):
+            served = self.get_served()
+            if served.root.resolve() != root.resolve():
+                raise ApiError(settings_mod.say("打开的项目已经换了，报告没有保存。",
+                                                "The open project changed while the seminar ran; the report was not saved.", lang))
+            payload = workspace.save_document(root, {"kind": "result", "title": title, "content": markdown, "revision": None},
+                                           lang=lang)
+        self.after_document_saved(served, payload["path"], payload["revision"], lang)
+        return payload
 
     def start_scan(self, served: ServedProject) -> None:
         """Start the full scan of `served` in a background thread, or raise
@@ -4079,6 +4115,12 @@ class RceRequestHandler(BaseHTTPRequestHandler):
             error.extra = {"message": "项目已切换，请重新打开文档再保存" if self._lang() == "zh" else str(error)}
             raise error
         return served
+
+    def _seminar_api(self, fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except seminar.SeminarError as exc:
+            raise SeminarApiError(exc) from exc
 
     def _agent_api(self, fn: Callable[[], Any]) -> Any:
         """The agent endpoints' refusals (the run manager's, and the few of
@@ -4743,6 +4785,18 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                 if served.project_id is None:
                     raise AgentApiError(agent_manager.AgentError("run_missing"), self._lang())
                 self._send_json(200, self._agent_api(lambda: self.server.agents.detail(served.project_id, run_id)))
+            elif path == "/api/seminar/materials":  # 24.2: what can be chosen, and the seminar to show
+                self._require_unblocked()
+                root = self._project_root()
+                self._send_json(200, self._seminar_api(lambda: {
+                    "materials": seminar.list_materials(root, self._lang()), "latest": self.server.seminars.latest(root),
+                    "model": seminar.DEFAULT_MODEL, "models": list(agent_profiles.CLAUDE_MODEL_SUGGESTIONS)}))
+            elif path == "/api/seminar/ready":  # 24.2: asks `claude auth status` (a probe, writes nothing)
+                self._send_json(200, seminar.ready(self._lang()))
+            elif path.startswith("/api/seminar/"):
+                root = self._project_root()
+                self._send_json(200, self._seminar_api(lambda: self.server.seminars.outcome(
+                    root, path[len("/api/seminar/"):], self._lang())))
             elif path.startswith("/api/attempts/draft/"):
                 # 16.5: the draft the POST started -- running, made, or refused.
                 self._send_json(200, self.server.drafts.outcome(self._project_root(),
@@ -4869,14 +4923,8 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                     revision = payload["tasks_revision"] if task_save else payload["revision"]
                 # The file is written and the lock released; the marks only decorate the answer, and a member's
                 # reads the shared folder (bounded in time) -- never under the project lock (DESIGN.md 18.3).
-                marks = workspace.local_annotations(served.root, {rel: revision}, self._lang())
-                payload["tasks_officialness" if task_save else "officialness"] = marks["files"][rel]
-                payload["generation"] = self.server.watcher.record_write(set())
-                if parsed.path.endswith("/document"):
-                    try:
-                        self.server.start_scan(served)
-                    except ApiError as exc:
-                        logger.info("no immediate scan after writing a research document: %s", exc)
+                payload["tasks_officialness" if task_save else "officialness"], payload["generation"] = (
+                    self.server.after_document_saved(served, rel, revision, self._lang(), scan=not task_save))
                 self._send_json(200, payload)
             elif parsed.path in ("/api/latex/save", "/api/latex/undo"):
                 # 22.1: a person's save of a `.tex`, or 撤销这次保存. A body over 4 MB is refused before it is read.
@@ -5122,6 +5170,21 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                 self._require_unblocked()
                 self._send_json(200, self.server.drafts.cancel(
                     self._project_root(), parsed.path[len("/api/attempts/draft/"):-len("/cancel")]))
+            elif parsed.path == "/api/seminar":
+                # 24.2: reads the chosen files, asks whether Claude Code is logged in, starts the seminar; writes
+                # nothing now (the report is saved by the job itself, inside write_guard, when it is done)
+                body = self._read_json_object()
+                if self._require_unblocked().read_only:
+                    raise ReadOnlyError("this project was opened read-only; no seminar is started")
+                root, lang = self._project_root(), self._lang()
+                self._send_json(202, self._seminar_api(lambda: self.server.seminars.start(
+                    root, body, lang, lambda title, md: self.server.save_seminar_report(root, lang, title, md))))
+            elif parsed.path.startswith("/api/seminar/") and parsed.path.endswith("/cancel"):
+                self._read_json_object()
+                self._require_unblocked()
+                root = self._project_root()
+                self._send_json(200, self._seminar_api(lambda: self.server.seminars.cancel(
+                    root, parsed.path[len("/api/seminar/"):-len("/cancel")], self._lang())))
             elif parsed.path == "/api/projects/rename":
                 # 10.4: the registry label only, never the folder.
                 self._send_json(200, rename_payload(self._read_json_object()))

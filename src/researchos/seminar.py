@@ -3,6 +3,8 @@ files, a moderator sums up, and the result is a report. Nothing here writes to t
 it yet; the roles are played by the locally installed Claude Code in one-shot print mode with every tool off and a
 fresh empty working folder, so the program can read and write no file of the project.
 
+`Jobs` runs one on a thread of its own for the page (24.2).
+
 `list_materials` / `read_materials` choose and read the material (the plan, notes, reports, `.tex` only, capped), `check_claude`
 finds the program and asks whether it is logged in, `run` plays the rounds, `report` writes the Markdown to save.
 """
@@ -13,6 +15,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import signal
 import subprocess
@@ -437,3 +440,146 @@ def report(question: str, model: str, materials: list[dict[str, Any]], outcome: 
     if len(body.encode("utf-8")) > limit:  # cannot happen at 400 words a turn; the save would refuse it
         body = body.encode("utf-8")[:limit - 200].decode("utf-8", "ignore") + "\n\n…\n"
     return title, body
+
+
+# -- the job table (DESIGN.md 24.2) -------------------------------------------------------------
+
+
+def claude_problem(problem: str, lang: str = "zh") -> str:
+    """What to tell a person whose `check_claude` found `problem`, and what to do about it."""
+    return {
+        "not_installed": say("没有找到 Claude Code。请先安装 Claude Code，再回到这里。",
+                             "Claude Code was not found. Install Claude Code first, then come back.", lang),
+        "not_logged_in": say("Claude Code 还没有登录。请先在终端运行 claude auth login 登录 Claude Code。",
+                             "Claude Code is not logged in. Run claude auth login in a terminal first.", lang),
+    }.get(problem, say("无法确认 Claude Code 是否已登录。请在终端运行 claude auth status 看看，再试一次。",
+                       "Could not tell whether Claude Code is logged in. Run claude auth status in a terminal, then try again.",
+                       lang))
+
+
+def ready(lang: str = "zh") -> dict[str, Any]:
+    """`{ready, problem, message}`: whether a seminar could start now (this runs `claude auth status`)."""
+    _program, problem = check_claude()
+    return {"ready": problem is None, "problem": problem, "message": claude_problem(problem, lang) if problem else ""}
+
+
+class Jobs:
+    """The seminars this engine is running or has run, one table for all projects (like the server's `DraftJobs`):
+    each plays on a thread of its own, the page asks for it by id. One running seminar per project. In memory only;
+    a seminar is kept `KEEP_SECONDS` after it ends (cancelled included, with what was said)."""
+
+    KEEP_SECONDS = 600.0
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._jobs: dict[str, dict[str, Any]] = {}  # in the order they started
+
+    def _busy(self, root: str) -> bool:
+        return any(j["root"] == root and j["ended"] is None for j in self._jobs.values())
+
+    def start(self, project_root: Path, body: dict[str, Any], lang: str, save: Callable[[str, str], dict[str, Any]]
+              ) -> dict[str, Any]:
+        """`POST /api/seminar`: every refusal comes before anything is sent; then the thread starts."""
+        root = str(project_root.resolve())
+        question = body.get("question")
+        if not isinstance(question, str) or not 1 <= len(question.strip()) <= 2000:
+            raise SeminarError("question", 400, say("问题要写 1 到 2000 个字。", "The question must be 1 to 2000 characters.", lang))
+        question = question.strip()
+        try:
+            model = labels.check_model(DEFAULT_MODEL if body.get("model") is None else body["model"])
+        except ValueError as exc:
+            raise SeminarError("model", 400, str(exc)) from exc
+        with self._lock:
+            self._drop_old()
+            if self._busy(root):
+                raise SeminarError("busy", 409, say("这个项目已经有一场研讨会在进行。", "A seminar is already running in this project.", lang))
+        materials, notices = read_materials(project_root, body.get("paths"), lang)
+        program, problem = check_claude()
+        if problem:
+            raise SeminarError(problem, 409, claude_problem(problem, lang))
+        job: dict[str, Any] = {"root": root, "question": question, "model": model, "turns": [], "notices": notices,
+                               "cancel": threading.Event(), "state": "running", "error": None, "cost_usd": 0.0,
+                               "report": None, "report_error": None, "ended": None}
+        seminar_id = secrets.token_hex(16)
+        with self._lock:
+            if self._busy(root):  # another start got in while the program was asked
+                raise SeminarError("busy", 409, say("这个项目已经有一场研讨会在进行。", "A seminar is already running in this project.", lang))
+            self._jobs[seminar_id] = job
+        logger.info("seminar: sending %d file(s), %d characters, to Claude Code (Anthropic) for the model %s",
+                    len(materials), sum(len(m["text"]) for m in materials), model)
+        threading.Thread(target=self._run, args=(job, program, materials, lang, save), name="seminar-" + seminar_id[:8],
+                         daemon=True).start()
+        return {"seminar": seminar_id, "state": "running"}
+
+    def _run(self, job: dict[str, Any], program: str | None, materials: list[dict[str, Any]], lang: str,
+             save: Callable[[str, str], dict[str, Any]]) -> None:
+        def on_turn(turn: dict[str, Any]) -> None:
+            with self._lock:
+                if job["state"] == "running":  # after a cancel the turns that were still on their way are not added
+                    job["turns"].append(turn)
+
+        try:
+            result = run(str(program), job["model"], job["question"], materials, lang, on_turn=on_turn,
+                         cancel=job["cancel"], notices=job["notices"])
+        except Exception:  # noqa: BLE001 -- never a seminar that ends unsaid: the page would ask until it was closed
+            logger.exception("seminar failed")
+            result = {"state": "failed", "error": "failed", "cost_usd": 0.0, "summary": None}
+        saved: dict[str, Any] | None = None
+        save_error: str | None = None
+        if result["state"] == "done" and not job["cancel"].is_set():
+            try:
+                saved = save(*report(job["question"], job["model"], materials, result, lang))
+                saved = {"path": saved["path"], "title": saved["title"]}
+            except Exception as exc:  # noqa: BLE001 -- the seminar stands; only the file was not written
+                logger.warning("seminar: the report was not saved: %s", exc)
+                save_error = str(exc)
+        with self._lock:
+            if job["state"] == "cancelled":
+                job["report"] = saved  # a cancel that came while the report was being written does not unwrite it
+                return
+            job.update(state=result["state"], error=result.get("error"), cost_usd=result.get("cost_usd", 0.0),
+                       report=saved, report_error=save_error, ended=time.monotonic())
+
+    def outcome(self, project_root: Path, seminar_id: str, lang: str = "zh") -> dict[str, Any]:
+        """`GET /api/seminar/<id>`: running (with the turns so far) or ended."""
+        with self._lock:
+            self._drop_old()
+            job = self._find(project_root, seminar_id, lang)
+            out: dict[str, Any] = {"seminar": seminar_id, "state": job["state"], "question": job["question"],
+                                   "model": job["model"], "turns": [dict(t) for t in job["turns"]],
+                                   "notices": list(job["notices"])}
+            if job["ended"] is not None:
+                out.update(error=job["error"], cost_usd=job["cost_usd"], report=job["report"],
+                           report_error=job["report_error"])
+            return out
+
+    def cancel(self, project_root: Path, seminar_id: str, lang: str = "zh") -> dict[str, Any]:
+        """`POST /api/seminar/<id>/cancel`: the program is stopped, the seminar is `cancelled` at once and kept."""
+        with self._lock:
+            self._drop_old()
+            job = self._find(project_root, seminar_id, lang)
+            if job["ended"] is None:
+                job["cancel"].set()
+                job["cost_usd"] = round(sum(t["cost_usd"] for t in job["turns"]), 6)
+                job.update(state="cancelled", ended=time.monotonic())
+            return {"seminar": seminar_id, "state": job["state"]}
+
+    def latest(self, project_root: Path) -> str | None:
+        """The id of this project's running seminar, else of its most recent kept one."""
+        root = str(project_root.resolve())
+        with self._lock:
+            self._drop_old()
+            mine = [(k, j) for k, j in self._jobs.items() if j["root"] == root]
+        running = [k for k, j in mine if j["ended"] is None]
+        return running[-1] if running else (mine[-1][0] if mine else None)
+
+    def _find(self, project_root: Path, seminar_id: str, lang: str) -> dict[str, Any]:
+        job = self._jobs.get(seminar_id)
+        if job is None or job["root"] != str(project_root.resolve()):
+            raise SeminarError("unknown", 404, say("没有这场研讨会（可能已过期）。", "No such seminar (it may have expired).", lang))
+        return job
+
+    def _drop_old(self) -> None:
+        now = time.monotonic()
+        for key in [k for k, j in self._jobs.items() if j["ended"] is not None and now - j["ended"] > self.KEEP_SECONDS]:
+            del self._jobs[key]

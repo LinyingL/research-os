@@ -9625,4 +9625,36 @@ Failures: a call has 180 s; one that fails or times out is tried once more, then
 all four are absent, or the moderator fails twice, the seminar fails and there is no report. Cancelling kills the running calls' process groups
 within a second or two and ends the seminar `cancelled`. The report (`report`) is Markdown for `workspace.save_document` (title `研讨会：<question,
 80 characters>`, under 200 KiB): the simulated-discussion line, the material and notices, 总结, 完整发言 by round, the absent roles. Not done here:
-the routes and the page. Tests: `tests/test_v19_seminar.py`.
+the page (the routes are 24.2). Tests: `tests/test_v19_seminar.py`.
+
+### 24.2 The routes and the job (`seminar.Jobs`, `webapp/server.py`)
+
+A seminar takes minutes, so, like the draft of 16.5, it plays on a thread of its own and the page asks for it by id. The table (`seminar.Jobs`,
+`server.seminars`) is in memory only, keyed by a random 32-hex id, each seminar tied to the project that started it; one seminar RUNS per project
+(a second start is 409 `seminar_busy`; a seminar that ended, cancelled included, no longer holds the project). A seminar is kept 10 minutes after it
+ends (`KEEP_SECONDS = 600`), then asked for as unknown (404 `seminar_unknown`); one of another project is unknown too. Every refusal is JSON
+`{error, state: "seminar_<code>", message}` with its status, `message` being the sentence for the page in the interface language.
+
+- `GET /api/seminar/materials` (read) answers `{materials, latest, model, models}`: 24.1's list; the id of this project's running seminar, else its most
+  recent kept one, else null (the page re-opens it after a reload); the default model and Claude Code's model suggestions.
+- `GET /api/seminar/ready` (probe) answers `{ready, problem, message}` (`problem`: `not_installed`, `not_logged_in`, `status_unknown` or null). It runs
+  `claude auth status`, so the 18.1 audit lists it as a probe and lets its sample start that one program (a stub that cannot run, in the test).
+- `POST /api/seminar` (needs the session; 202) takes `{question, paths, model?}` and answers `{seminar, state: "running"}`. Before anything is sent it
+  refuses: a question that is not 1 to 2000 characters after trimming (`seminar_question`), a bad model (`seminar_model`), the material (24.1's
+  refusals, as `seminar_no_material`, `_path`, `_material`), a read-only project, and Claude Code not usable (409 `seminar_not_installed`,
+  `seminar_not_logged_in` ("run claude auth login in a terminal"), `seminar_status_unknown`). Then one INFO line logs that N files go to Claude Code
+  (Anthropic).
+- `GET /api/seminar/<id>` answers `{seminar, state, question, model, turns, notices}` while `state` is `running` (`turns` fills in the order they end;
+  each is 24.1's `{round, role, label, text, cost_usd}`); once ended it adds `error` (24.1's: `not_logged_in`, `moderator_failed`, `no_participants`),
+  `cost_usd`, `report` (`{path, title}` or null) and `report_error`, and `state` is `done`, `failed` or `cancelled`.
+- `POST /api/seminar/<id>/cancel` (needs the session; 200 `{seminar, state}`) stops the calls and marks the seminar `cancelled` at once; it stays
+  (with the turns said so far, no report) until the 10 minutes are over. Cancelling an ended seminar changes nothing.
+
+Saving: only when the seminar is `done` the thread saves 24.1's report as a new result (`workspace.save_document`, kind `result`, a file of its own
+each time) in `write_guard(human=True)` and does what the document route does after a save (`after_document_saved`: the officialness mark, the
+watcher's generation, a rescan). The seminar stays `running` until that is over, so the page never sees `done` without its report. Saving
+runs on the seminar's thread: the project lock is per thread and per process, and the watcher's state has its own lock, as for every request thread.
+It refuses when another project is served by then, and when the project is read-only or moved. A refusal leaves the state `done` with
+`report: null` and `report_error` saying why (the page shows the discussion and the reason). Nothing else is written, ever.
+What the page may rely on: the states above, the turn order, that `report` is set exactly when the file exists, and that a refusal at start left nothing running.
+Tests: `tests/test_v19_seminar_api.py`.
