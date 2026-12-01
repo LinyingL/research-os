@@ -34,7 +34,7 @@ system = args[args.index("--system-prompt") + 1]
 who = next((k for k, name in {"d": "讨论人", "r": "审稿人", "m": "方法论专家", "s": "唱反调者", "mod": "主持人"}.items()
             if "你是" + name in system), "?")
 with open(HERE / "calls.jsonl", "a") as handle:
-    handle.write(json.dumps({"argv": args, "who": who, "stdin": stdin, "cwd": os.getcwd(),
+    handle.write(json.dumps({"pid": os.getpid(), "argv": args, "who": who, "stdin": stdin, "cwd": os.getcwd(),
                              "listing": sorted(os.listdir(os.getcwd()))}) + "\n")
 counter = HERE / ("count-" + who)
 seen = int(counter.read_text()) if counter.exists() else 0
@@ -348,8 +348,18 @@ def test_cancel_stops_a_slow_program_and_kills_it(scene: Scene) -> None:
     assert outcome["state"] == "cancelled" and outcome["summary"] is None
     calls = scene.calls()
     assert len(calls) == 4 and not any(os.path.exists(c["cwd"]) for c in calls)
-    time.sleep(0.5)
-    assert os.system(f"pgrep -f '{scene.program}' > /dev/null") != 0  # the sleeping fakes are gone
+    # the sleeping fakes are gone: judged by the pids they recorded (pgrep -f also matched its own shell on Linux)
+    def alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    deadline = time.monotonic() + 2.0
+    while any(alive(c["pid"]) for c in calls) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert not [c["pid"] for c in calls if alive(c["pid"])]
 
 
 def test_cancel_before_start_calls_nothing(scene: Scene) -> None:
