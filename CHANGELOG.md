@@ -167,12 +167,16 @@
   by more than a third of a pixel (task V18, DESIGN 21.8).
 - Add the engine of a Seminar (研讨会, task V19, DESIGN 24.1): four AI roles
   discuss a question about chosen notes, reports and .tex files through the
-  installed Claude Code with all its tools off, and a moderator sums up. No
-  page or route uses it yet.
+  installed Claude Code with all its tools off, and a moderator sums up; the
+  Seminar page and its routes build on it.
 - Add the routes of the Seminar (研讨会, task V19, DESIGN 24.2): one seminar
   per project plays in the background, can be asked for and cancelled by id
   and kept ten minutes, and its report is saved as a new result when it is
-  done. No page uses them yet.
+  done; the Seminar page uses them.
+- Show **Seminar** in the sidebar (task V19, DESIGN 24.3), after **Data and code**: choose up to 12 notes, reports
+  or drafts, ask a question, and four AI roles played by Claude Code discuss it while a moderator sums up, shown
+  as they speak, with **Stop** and, when it is done, a link to the saved report. The first start says once that
+  the chosen files go to Anthropic through Claude Code.
 
 ## 1.0.0 — 2026-10-31
 

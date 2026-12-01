@@ -7116,6 +7116,7 @@ Nothing on disk is renamed: `research/results/`, `tasks.json`'s `report`,
   - **图表与论断**: 设为论文正文 while no draft is the paper, none after.
     **数据与代码** (列表 and 关系图) and **a node page**: none -- they are read --
     but for the form a node page opens (确认 of the repair).
+  - **研讨会** (24.3): 开始研讨; 停止 is the quiet button and 打开报告 a text link.
   - **变量**: 新建变量卡 while there is no card (21.7), else none; **a card's page**:
     确认这一版 on a draft; **待复核**: 全部口径未变. **文献**, **备份** and **设置**: none (the
     设置 page is a form for each setting, each with its own quiet 保存).
@@ -9658,3 +9659,31 @@ It refuses when another project is served by then, and when the project is read-
 `report: null` and `report_error` saying why (the page shows the discussion and the reason). Nothing else is written, ever.
 What the page may rely on: the states above, the turn order, that `report` is set exactly when the file exists, and that a refusal at start left nothing running.
 Tests: `tests/test_v19_seminar_api.py`.
+
+### 24.3 The page (`webapp/seminar.js`, sidebar 「研讨会」)
+
+「研讨会」 is the sidebar's item after 数据与代码 and before 提议 (no ⌘ number: ⌘1 to ⌘9 are taken, and the page needs no menu command). One line stays at
+the top (17.1's disclosure): four AI roles played by Claude Code discuss the question about the chosen files and a moderator sums up; the files'
+content goes to Anthropic through Claude Code and counts toward the person's Claude usage; about 9 calls a seminar. Under it, whether Claude Code
+can be used (`GET /api/seminar/ready`, which takes a few seconds, so 「正在检查 Claude Code…」 first): if not, the server's own sentence (how to
+log in) is shown and 开始研讨 is disabled.
+
+The form: 问题 (a text box), 材料 (a checkbox for each file, grouped 研究问题与计划 / 笔记 / 报告 / 正文, the title and the path on each row,
+「已选 n，最多 12」 in the label; at 12 the others cannot be ticked), 模型 (a list of `models`, `model` first), and the primary 开始研讨 (21.8). It
+refuses in place, with no request, a question left empty or no file chosen. The first start in a browser asks, in the page (23.6; nothing is lost, so
+the confirming button is the primary, 「开始研讨」): how many files go to Anthropic through Claude Code and that this is asked once; the answer is
+kept in `localStorage` (`rce.seminar.sent`) only when it is yes. A refusal of the engine (`seminar_busy`, `seminar_not_logged_in`, ...) is shown
+beside the button in its own words.
+
+While it runs, the page asks `GET /api/seminar/<id>` every 2.5 s (the poll limit of 23.2) as long as the page is shown and the project is the same;
+a failed ask lengthens the wait 2.5, 5, 10, 20, then 30 s, and from the third in a row 「暂时连不上 Research OS，正在重试。」 (23.3); it stops
+when the seminar ends, when the section is left (it asks again, from `latest`, when the section is shown or the page reloaded) and on a project
+switch. A seminar the engine has forgotten (404, after ten minutes) is said so and shown no more. The transcript has the headings 第一轮, 第二轮 and
+主持人总结; each role's slot shows its name and 「正在发言…」 until its turn is in, then its words; the second round has a slot for each role that
+spoke in the first; an absent role says it did not speak. 停止 (the quiet button, no question: what was said is kept) stops it. Done: the moderator's
+summary is first, then the full transcript, and 「打开报告」 (a text link, 21.8) opens the saved result on 项目首页 as 「打开结果」 does; if the report could
+not be saved the reason is said instead. Failed: one sentence for `not_logged_in`, `moderator_failed` or `no_participants`, with the turns so far.
+Cancelled: 「已停止，没有存报告。」 with what was said.
+
+What the roles said is only ever put in the page as text (`textContent`, kept as written with `white-space: pre-wrap`), never as markup. The file's
+text is in the screen's language through `t()` (13); it makes no request of its own (`apiGet` and `apiPost`). Tests: `tests/test_v19_seminar_page.py`.
