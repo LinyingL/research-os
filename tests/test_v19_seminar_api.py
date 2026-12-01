@@ -270,3 +270,63 @@ def test_the_writes_need_the_session(api) -> None:
     assert eng.post("/api/seminar", {"question": QUESTION, "paths": ["research/notes/a.md"]})[0] == 403
     assert eng.post("/api/seminar/" + "0" * 32 + "/cancel", {})[0] == 403
     assert fake.calls == []
+
+
+def test_mixed_panel_routes_every_round_and_saves_the_assigned_briefs(api, monkeypatch):
+    eng, root, _ = api
+    panel = seminar.default_panel("sonnet", "en")
+    panel["referee"].update(runner="codex", model="gpt-example", label="Replication reviewer",
+                            definition="Check the unit of observation.")
+    panel["skeptic"].update(runner="deepseek", model="deepseek-flash")
+    panel["moderator"].update(runner="openrouter", model="example/chair")
+    calls = []
+
+    def speak(program, model, system, prompt, cancel):
+        calls.append((program, model, system, prompt))
+        return f"Statement from {model}", 0.0
+
+    monkeypatch.setattr(seminar, "check_runner", lambda name, lang: (name, None, ""))
+    monkeypatch.setattr(seminar, "_call", speak)
+    monkeypatch.setattr(seminar, "_call_codex", speak)
+    monkeypatch.setattr(seminar, "_call_api", lambda name, *args: speak(*args))
+    status, started = start(eng, panel=panel)
+    assert status == 202
+    done = wait(eng, started["seminar"])
+    assert done["state"] == "done" and done["panel"] == panel
+    assert len(calls) == 9
+    for role, seat in panel.items():
+        turns = [t for t in done["turns"] if t["role"] == role]
+        assert len(turns) == (1 if role == "moderator" else 2)
+        assert all((t["runner"], t["model"], t["label"]) == (seat["runner"], seat["model"], seat["label"]) for t in turns)
+        assert any(p == seat["runner"] and m == seat["model"] and seat["definition"] in sys for p, m, sys, _ in calls)
+    assert "Statement from gpt-example" in calls[-1][3]
+    text = (root / done["report"]["path"]).read_text()
+    assert "Replication reviewer" in text and "Codex · gpt-example" in text and "OpenRouter · example/chair" in text
+
+
+def test_invalid_or_unavailable_seat_sends_no_material(api, monkeypatch):
+    eng, _, fake = api
+    panel = seminar.default_panel("sonnet", "en")
+    panel["moderator"]["runner"] = "elsewhere"
+    assert start(eng, panel=panel)[0] == 400
+    panel["moderator"]["runner"] = "deepseek"
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    assert start(eng, panel=panel)[0] == 409
+    assert not fake.calls
+
+
+@pytest.mark.parametrize("runner", ["deepseek", "openrouter"])
+def test_api_turn_passes_credentials_and_exact_messages_via_stdin(monkeypatch, runner):
+    import json
+    _, url, key = seminar.API_PROVIDERS[runner]
+    monkeypatch.setenv(key, "fixture-secret")
+    def reply(argv, config, provider, cancel):
+        assert provider == runner and url in argv and not any("fixture-secret" in arg for arg in argv)
+        header, data = config.splitlines()
+        assert json.loads(header.partition(" = ")[2]) == "Authorization: Bearer fixture-secret"
+        body = json.loads(json.loads(data.partition(" = ")[2]))
+        assert body["model"] == "sample" and body["messages"] == [
+            {"role": "system", "content": "Review"}, {"role": "user", "content": 'A "quoted" line\n二'}]
+        return 0, b'{"choices":[{"message":{"content":"reviewed"}}]}\n200'
+    monkeypatch.setattr(seminar, "_communicate", reply)
+    assert seminar._call_api(runner, "curl", "sample", "Review", 'A "quoted" line\n二', threading.Event())[0] == "reviewed"

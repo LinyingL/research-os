@@ -1,11 +1,4 @@
-// 研讨会 (the Seminar) -- DESIGN.md 24.3; task V19, part 3. Served verbatim at /seminar.js and loaded by app.html with a plain
-// same-origin <script src>, as /latex.js is. It defines one global, window.ROSeminar, and calls app.html's helpers (mk, mkButton,
-// apiGet, apiPost, setStatus, askConfirm, openResultOnHome, state) only at run time; it makes no request of its own.
-//
-// The page: one line saying what a seminar is and what it sends where, whether Claude Code can be used (GET /api/seminar/ready), the
-// form (a question, the files to discuss, a model) and the seminar on screen. A running seminar is asked for by id every 2.5 s while
-// its page is shown (the pace backs off on failures as the status poll does, 23.3) and ends the asking when it ends; the section
-// shown again, or the page reloaded, finds `latest` and shows that one. What the roles said is put in the page as text, never as markup.
+// Project seminar form, live transcript and report link. Speaker text is rendered as plain text.
 (function () {
   "use strict";
 
@@ -16,13 +9,14 @@
   const ROLES = () => [["discussant", t("讨论人")], ["referee", t("审稿人")], ["methodologist", t("方法论专家")], ["skeptic", t("唱反调者")]];
 
   // What the page keeps while it is open; a project switch (state.dataEpoch) starts it over.
-  const mine = { epoch: -1, question: "", picked: new Set(), model: "", id: null, run: null, fails: 0, timer: null, ready: null, readyAt: 0, ui: null, data: null };
+  const mine = { epoch: -1, question: "", picked: new Set(), panel: {}, probe: 0, id: null, run: null, fails: 0, timer: null, ready: null, readyAt: 0, ui: null, data: null };
+  let codexCatalog = null;
 
   async function ask(question, opts) {
     return typeof askConfirm === "function" ? askConfirm(question, opts) : window.confirm(question);
   }
-  function sentBefore() { try { return window.localStorage.getItem(SENT_KEY) === "1"; } catch (e) { return false; } }
-  function rememberSent() { try { window.localStorage.setItem(SENT_KEY, "1"); } catch (e) { /* a private window asks every time */ } }
+  function sentBefore(key) { try { return window.localStorage.getItem(key) === "1"; } catch (e) { return false; } }
+  function rememberSent(key) { try { window.localStorage.setItem(key, "1"); } catch (e) { /* a private window asks every time */ } }
 
   function alive(epoch, id) {
     const ui = mine.ui;
@@ -30,9 +24,12 @@
   }
   function running() { return !!mine.run && mine.run.state === "running"; }
 
-  function field(label, control) {
+  function field(label, control, id) {
     const box = mk("div", "form-field");
-    box.append(mk("label", null, label), control);
+    const caption = mk("label", null, label);
+    control.id = id;
+    caption.htmlFor = id;
+    box.append(caption, control);
     return box;
   }
 
@@ -69,9 +66,9 @@
 
   function drawReady() {
     const ui = mine.ui, r = mine.ready;
-    if (!r) setStatus(ui.ready, "", t("正在检查 Claude Code…"));
-    else if (r.error) setStatus(ui.ready, "err", t("没能检查 Claude Code 是否可用"), r.error);
-    else if (!r.ready) setStatus(ui.ready, "err", r.message || t("Claude Code 现在不能用。"));
+    if (!r) setStatus(ui.ready, "", t("正在检查所选模型服务…"));
+    else if (r.error) setStatus(ui.ready, "err", t("无法检查模型服务"), r.error);
+    else if (!r.ready) setStatus(ui.ready, "err", r.message || t("模型服务暂不可用。"));
     else setStatus(ui.ready, "", "");
     drawButtons();
   }
@@ -83,14 +80,44 @@
   }
 
   async function checkReady(epoch) {
+    const ticket = ++mine.probe;
+    const ui = mine.ui;
     mine.readyAt = Date.now();
-    try { mine.ready = await apiGet("/api/seminar/ready"); } catch (err) { mine.ready = { ready: false, error: err }; mine.readyAt = 0; }
-    if (mine.epoch === epoch && mine.ui) drawReady();
+    mine.ready = null;
+    drawReady();
+    const providers = [...new Set(Object.values(mine.panel).map((s) => s.runner))];
+    try {
+      const results = await Promise.all(providers.map((r) =>
+        apiGet("/api/seminar/ready" + (r === "claude-code" ? "" : "?runner=" + encodeURIComponent(r)))));
+      if (state.dataEpoch !== epoch || mine.ui !== ui || ticket !== mine.probe) return;
+      mine.ready = results.find((r) => !r.ready) || {ready: true};
+    } catch (err) {
+      if (state.dataEpoch !== epoch || mine.ui !== ui || ticket !== mine.probe) return;
+      mine.ready = {ready: false, error: err}; mine.readyAt = 0;
+    }
+    drawReady();
+  }
+
+  async function loadCodexChoices() {
+    const epoch = mine.epoch, ui = mine.ui;
+    if (!codexCatalog) {
+      codexCatalog = apiGet("/api/agents/models?runner=codex")
+        .then((result) => result.models || [])
+        .catch(() => { codexCatalog = null; return []; });
+    }
+    const models = await codexCatalog;
+    if (state.dataEpoch !== epoch || mine.ui !== ui || !models.length) return;
+    mine.data.model_choices.codex = [...new Set([...mine.data.model_choices.codex, ...models])];
+    ui.refreshChoices.forEach((refresh) => refresh());
   }
 
   function turnBlock(slotLabel, turn) {
     const box = mk("div", "sem-turn");
     box.appendChild(mk("p", "sem-role", turn ? turn.label || slotLabel : slotLabel));
+    if (turn && turn.model) {
+      const provider = mine.data.providers[turn.runner];
+      box.appendChild(mk("p", "node-sub", provider ? provider + " · " + turn.model : turn.model));
+    }
     if (!turn) box.appendChild(mk("p", "node-sub", t("正在发言…")));
     else if (turn.absent) box.appendChild(mk("p", "node-sub", t("{role}没有发言。", { role: turn.label || slotLabel })));
     else box.appendChild(mk("div", "sem-text", turn.text));   // text, never markup
@@ -99,6 +126,9 @@
 
   function failureWords(error) {
     return {
+      codex_auth: t("Codex 登录已失效，请运行 codex login。"),
+      deepseek_auth: t("DeepSeek 拒绝了此次请求，请检查 API 密钥。"),
+      openrouter_auth: t("OpenRouter 拒绝了此次请求，请检查 API 密钥。"),
       not_logged_in: t("Claude Code 的登录失效了，研讨会中断，没有存报告。请在终端运行 claude auth login 后再试。"),
       moderator_failed: t("主持人两次都没能写出总结，没有存报告。"),
       no_participants: t("四个角色都没能发言，没有存报告。"),
@@ -108,7 +138,7 @@
   function drawRun() {
     const ui = mine.ui, run = mine.run, kids = [];
     if (!run) { ui.runBox.replaceChildren(); return; }
-    const turns = run.turns || [], roles = ROLES();
+    const turns = run.turns || [], roles = ROLES().map(([id, label]) => [id, run.panel && run.panel[id] ? run.panel[id].label : label]);
     const at = (round, role) => turns.find((x) => x.round === round && x.role === role);
     const moderator = turns.find((x) => x.role === "moderator" || x.round === 3);
     kids.push(mk("p", "node-sub", t("问题：{q}", { q: run.question || "" })));
@@ -126,7 +156,7 @@
     }
     const summary = () => {
       const box = mk("section", "sem-round");
-      box.append(mk("h3", "section-title", t("主持人总结")), turnBlock(t("主持人"), moderator || null));
+      box.append(mk("h3", "section-title", t("主持人总结")), turnBlock(run.panel ? run.panel.moderator.label : t("主持人"), moderator || null));
       return box;
     };
     const ended = run.state !== "running";
@@ -194,23 +224,41 @@
     const paths = chosenPaths();
     if (!paths.length) return note(t("请至少选一份材料。"));
     if (paths.length > MAX_FILES) return note(t("材料最多选 {max} 份。", { max: MAX_FILES }));
-    if (!sentBefore()) {
-      const yes = await ask(t("研讨会会把你选的 {n} 个文件的内容通过 Claude Code 发给 Anthropic，并计入你的 Claude 用量，每场约调用 9 次。这个问题只问这一次。要开始吗？", { n: paths.length }), { yes: t("开始研讨") });
-      if (!yes || mine.epoch !== epoch) return;
-      rememberSent();
+    const question = mine.question.trim(), panel = {};
+    for (const [id, seat] of Object.entries(mine.panel)) {
+      panel[id] = Object.assign({}, seat);
+      if (![seat.model, seat.definition, seat.label].every((v) => v.trim())) return note(t("请为每个席位填写角色、职责和模型。"));
     }
+    const names = mine.data.providers;
+    const recipients = [...new Set(Object.values(panel).map((s) =>
+      s.runner === "openrouter" ? names[s.runner] + " · " + s.model :
+      s.runner === "claude-code" ? "Anthropic" : s.runner === "codex" ? "OpenAI" : names[s.runner]))].sort();
+    const key = SENT_KEY + "." + JSON.stringify(recipients);
     ui.starting = true; drawButtons();
+    if (!sentBefore(key)) {
+      const yes = await ask(t("将问题、所选 {n} 个文件和各轮发言发送给 {providers}。开始研讨？",
+        {n: paths.length, providers: recipients.join(", ")}), {yes: t("开始研讨")});
+      if (!yes || state.dataEpoch !== epoch || mine.ui !== ui) {
+        ui.starting = false;
+        if (mine.ui === ui) drawButtons();
+        return;
+      }
+      rememberSent(key);
+    }
     setStatus(ui.status, "", t("正在开始…"));
     let res;
-    try { res = await apiPost("/api/seminar", { question: mine.question.trim(), paths: paths, model: mine.model }); } catch (err) {
-      ui.starting = false; drawButtons();
-      if (mine.epoch === epoch) setStatus(ui.status, "err", t("没能开始研讨"), err);
+    try { res = await apiPost("/api/seminar", { question: question, paths: paths, panel: panel }); } catch (err) {
+      ui.starting = false;
+      if (state.dataEpoch === epoch && mine.ui === ui) {
+        drawButtons();
+        setStatus(ui.status, "err", t("没能开始研讨"), err);
+      }
       return;
     }
     ui.starting = false;
-    if (mine.epoch !== epoch) return;
+    if (state.dataEpoch !== epoch || mine.ui !== ui) return;
     setStatus(ui.status, "", "");
-    mine.run = { seminar: res.seminar, state: "running", question: mine.question.trim(), turns: [], notices: [] };
+    mine.run = { seminar: res.seminar, state: "running", question: question, panel: panel, turns: [], notices: [] };
     mine.id = res.seminar; mine.fails = 0;
     drawRun(); drawButtons();
     schedule(POLL_MS);
@@ -226,6 +274,48 @@
     if (mine.epoch === epoch && mine.id === id) { stopPolling(); tick(epoch, id); }
   }
 
+  function panelFields(ui) {
+    const seats = mk("div", "sem-panel");
+    ui.refreshChoices = [];
+    Object.entries(mine.panel).forEach(([id, seat]) => {
+      const card = mk("fieldset", "sem-seat"), legend = mk("legend", null, seat.label);
+      card.appendChild(legend);
+      const provider = mk("select", "form-input");
+      Object.entries(mine.data.providers).forEach(([value, name]) => {
+        const option = mk("option", null, name); option.value = value; provider.appendChild(option);
+      });
+      provider.value = seat.runner;
+      const model = mk("input", "form-input"), choices = mk("datalist");
+      choices.id = "sem-models-" + id; model.setAttribute("list", choices.id);
+      model.value = seat.model; model.maxLength = 120;
+      model.addEventListener("input", () => { seat.model = model.value.trim(); });
+      function refresh() {
+        model.placeholder = seat.runner === "openrouter" ? "provider/model" : t("模型");
+        const names = mine.data.model_choices[seat.runner] || [];
+        choices.replaceChildren(...names.map((name) => {
+          const option = mk("option", null, name); option.value = name; return option;
+        }));
+        if (model.value === "" && names.length) model.value = seat.model = names[0];
+      }
+      ui.refreshChoices.push(refresh); refresh();
+      provider.addEventListener("change", () => {
+        seat.runner = provider.value; seat.model = ""; model.value = ""; refresh(); checkReady(mine.epoch);
+        if (seat.runner === "codex") loadCodexChoices();
+      });
+      const details = mk("details"), name = mk("input", "form-input"), brief = mk("textarea", "form-textarea");
+      name.value = seat.label; name.maxLength = 80;
+      name.addEventListener("input", () => { seat.label = name.value; legend.textContent = name.value; });
+      brief.value = seat.definition; brief.rows = 3; brief.maxLength = 2000;
+      brief.addEventListener("input", () => { seat.definition = brief.value; });
+      details.append(mk("summary", null, t("角色定义")),
+        field(t("角色名称"), name, "sem-name-" + id), field(t("职责"), brief, "sem-brief-" + id));
+      const row = mk("div", "sem-model-row");
+      row.append(field(t("模型服务"), provider, "sem-provider-" + id), field(t("模型"), model, "sem-model-" + id), choices);
+      card.append(row, details); seats.appendChild(card);
+    });
+    return seats;
+  }
+
   function build(host) {
     const ui = { host: host, starting: false };
     const question = mk("textarea", "form-textarea");
@@ -235,12 +325,7 @@
     ui.matBox = mk("div", "sem-materials");
     const matField = mk("div", "form-field");
     matField.append(ui.matLabel, ui.matBox);
-    const model = mk("select", "form-input");
-    const names = (mine.data.models || []).slice();
-    if (mine.model && names.indexOf(mine.model) < 0) names.unshift(mine.model);
-    names.forEach((name) => { const o = mk("option", null, name); o.value = name; model.appendChild(o); });
-    model.value = mine.model;
-    model.addEventListener("change", () => { mine.model = model.value; });
+    const seats = panelFields(ui);
     ui.start = mkButton(t("开始研讨"), "btn btn-primary", start);
     ui.stop = mkButton(t("停止"), "btn", stop);
     ui.stop.classList.add("hidden");
@@ -251,21 +336,21 @@
     const actions = mk("div", "latex-export-line");
     actions.append(ui.start, ui.stop, ui.status, ui.conn);
     const form = mk("div", "attempt-form");
-    form.append(field(t("问题"), question), matField, field(t("模型"), model), actions);
+    form.append(field(t("问题"), question, "sem-question"), matField, seats, actions);
     host.replaceChildren(
-      mk("p", "node-sub", t("四个由 Claude Code 扮演的 AI 角色围绕你的问题讨论你选的文件，最后由主持人总结。所选文件的内容会通过 Claude Code 发给 Anthropic，计入你的 Claude 用量，每场约调用 9 次。")),
+      mk("p", "node-sub", t("为四位发言人和主持人选择模型。两轮讨论、一次总结，共 9 次发言。")),
       ui.ready, form, ui.runBox);
     mine.ui = ui;
     drawMaterials();
   }
 
-  // The section is shown (or its data is read again): the files that can be chosen, whether Claude Code can be used, and the
+  // The section is shown (or its data is read again): the files that can be chosen, provider availability, and the
   // seminar to show. A page already drawn for this project keeps what was typed and chosen; only the list of files is drawn again.
   async function load(host) {
     const epoch = state.dataEpoch;
     if (mine.epoch !== epoch) {
       stopPolling();
-      Object.assign(mine, { epoch: epoch, question: "", picked: new Set(), model: "", id: null, run: null, fails: 0, ready: null, readyAt: 0, ui: null, data: null });
+      Object.assign(mine, { epoch: epoch, question: "", picked: new Set(), panel: {}, probe: 0, id: null, run: null, fails: 0, ready: null, readyAt: 0, ui: null, data: null });
     }
     if (!host.children.length) host.replaceChildren(mk("p", "empty-note", t("载入中…")));
     let data;
@@ -282,10 +367,13 @@
     mine.data = data;
     const paths = new Set((data.materials || []).map((m) => m.path));
     mine.picked.forEach((p) => { if (!paths.has(p)) mine.picked.delete(p); });
-    if (!mine.model) mine.model = data.model || "";
+    if (!Object.keys(mine.panel).length) {
+      Object.entries(data.panel).forEach(([id, seat]) => { mine.panel[id] = Object.assign({}, seat); });
+    }
     const fresh = !mine.ui || mine.ui.host !== host;
     if (fresh) build(host); else drawMaterials();
-    if (fresh || !mine.ready || !mine.ready.ready || Date.now() - mine.readyAt > READY_FRESH_MS) { drawReady(); checkReady(epoch); }
+    if (fresh || !mine.ready || !mine.ready.ready || Date.now() - mine.readyAt > READY_FRESH_MS) checkReady(epoch);
+    if (Object.values(mine.panel).some((seat) => seat.runner === "codex")) loadCodexChoices();
     if (mine.id === null && data.latest) attach(data.latest);
     else if (mine.id !== null && running() && mine.timer === null) schedule(POLL_MS);
     drawRun(); drawButtons();

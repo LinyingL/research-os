@@ -4794,9 +4794,9 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                 root = self._project_root()
                 self._send_json(200, self._seminar_api(lambda: {
                     "materials": seminar.list_materials(root, self._lang()), "latest": self.server.seminars.latest(root),
-                    "model": seminar.DEFAULT_MODEL, "models": list(agent_profiles.CLAUDE_MODEL_SUGGESTIONS)}))
+                    **seminar.panel_options(self._lang()), "model": seminar.DEFAULT_MODEL, "models": list(agent_profiles.CLAUDE_MODEL_SUGGESTIONS)}))
             elif path == "/api/seminar/ready":  # 24.2: asks `claude auth status` (a probe, writes nothing)
-                self._send_json(200, seminar.ready(self._lang()))
+                self._send_json(200, self._seminar_api(lambda: seminar.ready(self._lang(), query.get("runner", ["claude-code"])[0])))
             elif path.startswith("/api/seminar/"):
                 root = self._project_root()
                 self._send_json(200, self._seminar_api(lambda: self.server.seminars.outcome(

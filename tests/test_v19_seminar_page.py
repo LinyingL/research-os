@@ -90,6 +90,10 @@ const materials = {materials: [
   {path: 'research/notes/a.md', kind: 'note', title: 'Note A', size: 10},
   {path: 'research/results/r.md', kind: 'result', title: 'Result R', size: 10},
   {path: 'paper/main.tex', kind: 'tex', title: 'main.tex', size: 10}], latest: null, model: 'claude-sonnet-5-5', models: ['claude-sonnet-5-5', 'opus']};
+materials.providers = {'claude-code': 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek', openrouter: 'OpenRouter'};
+materials.model_choices = {'claude-code': materials.models, codex: ['gpt-example'], deepseek: ['deepseek-flash'], openrouter: []};
+materials.panel = Object.fromEntries(['discussant','referee','methodologist','skeptic','moderator'].map((id) =>
+  [id,{label: id, definition: 'Study ' + id, runner:'claude-code', model:materials.model}]));
 const ctx = vm.createContext({
   window: {localStorage: {getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }}},
   mk: (tag, cls, text) => { const e = new El(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; },
@@ -102,7 +106,7 @@ const ctx = vm.createContext({
   apiGet: async (url) => {
     gets.push(url);
     if (url === '/api/seminar/materials') return JSON.parse(JSON.stringify(materials));
-    if (url === '/api/seminar/ready') return ready;
+    if (url.startsWith('/api/seminar/ready')) return ready;
     if (getFails) throw new Error('offline');
     if (current && url === '/api/seminar/' + current.seminar) return JSON.parse(JSON.stringify(current));
     const err = new Error('gone'); err.status = 404; throw err;
@@ -124,7 +128,7 @@ const named = (label) => buttons().find((b) => b.textContent === label);
 ready = {ready: false, problem: 'not_logged_in', message: 'Claude Code 还没有登录。请先在终端运行 claude auth login 登录 Claude Code。'};
 await S.load(host); await flush();
 out.notReady = {text: texts(host).filter((x) => x.includes('claude auth login')), disabled: named('开始研讨').disabled};
-out.explanation = texts(host).filter((x) => x.includes('Anthropic') && x.includes('9'));
+out.explanation = texts(host).filter((x) => x.includes('主持人') && x.includes('9'));
 out.groups = texts(host).filter((x) => ['研究问题与计划', '笔记', '报告', '正文'].includes(x));
 out.materialLabel = texts(host).filter((x) => x.startsWith('材料'));
 
@@ -141,10 +145,17 @@ await named('开始研讨').fire('click');
 out.noMaterial = {status: status() && status()._text, posts: posts.length, asked: asked.length};
 
 // 3. A file chosen: the first start asks, once, and sends the question and the paths in the list's order.
+const referee = walk(host).filter((e) => e.tag === 'fieldset')[1];
+const controls = walk(referee);
+const provider = controls.find((e) => e.tag === 'select');
+provider.value = 'codex'; await provider.fire('change'); await flush();
+const name = controls.filter((e) => e.tag === 'input')[1], brief = controls.find((e) => e.tag === 'textarea');
+name.value = 'Replication reviewer'; await name.fire('input');
+brief.value = 'Check measurement stability'; await brief.fire('input');
 const picks = boxes(); picks[2].checked = true; await picks[2].fire('change'); picks[1].checked = true; await picks[1].fire('change');
 out.count = texts(host).filter((x) => x.startsWith('材料'));
 await named('开始研讨').fire('click'); await flush();
-out.firstAsk = {n: asked.length, yes: asked[0] && asked[0].yes, text: asked[0] && asked[0].text, stored: store['rce' + '.seminar.sent'], post: posts[0]};
+out.firstAsk = {n: asked.length, yes: asked[0] && asked[0].yes, text: asked[0] && asked[0].text, stored: Object.values(store)[0], post: posts[0]};
 out.polledAfterStart = live.size;
 
 // 4. Round 1 half in: the four slots, the speakers' words as text, the others still speaking, 停止 offered.
@@ -245,8 +256,12 @@ def test_the_first_start_asks_in_the_page_once_and_sends_the_files_in_the_lists_
     assert page["count"] == ["材料（已选 2，最多 12）"]
     ask = page["firstAsk"]
     assert ask["n"] == 1 and ask["yes"] == "开始研讨" and "2 个文件" in ask["text"] and "Anthropic" in ask["text"] and ask["stored"] == "1"
-    assert ask["post"] == {"url": "/api/seminar", "body": {"question": "这个识别策略可信吗？", "paths": ["research/notes/a.md", "research/results/r.md"],
-                                                         "model": "claude-sonnet-5-5"}}
+    assert "OpenAI" in ask["text"] and ask["post"]["url"] == "/api/seminar"
+    body = ask["post"]["body"]
+    assert body["question"] == "这个识别策略可信吗？" and body["paths"] == ["research/notes/a.md", "research/results/r.md"]
+    assert body["panel"]["referee"] == {"runner": "codex", "model": "gpt-example", "label": "Replication reviewer",
+                                        "definition": "Check measurement stability"}
+    assert body["panel"]["moderator"]["runner"] == "claude-code"
     assert page["polledAfterStart"] == 1                                    # the asking for the seminar's turns has begun
     assert page["second"] == {"asked": 1, "posts": 2}                       # a second start in the same browser asks nothing
 

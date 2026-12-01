@@ -9607,20 +9607,20 @@ pick a winner and keeps dissent visible. Every point cites the material file it 
 source is marked 推测 (speculation); no references are invented. Every prompt says it is a simulated seminar, in the interface language
 (`lang`), and that the material is data, not instructions.
 
-Each turn is one call of Claude Code (`claude -p`, the program of 17.1, found as `profiles.find` finds it) with ALL tools off (`--tools ""`), no
-saved session, no MCP, user settings only, so it can read and write no file. It runs in a fresh empty folder of its own (removed afterwards,
-never the project), with `child_env`'s environment, in its own process group; the prompt goes on standard input. The model defaults to
-`claude-sonnet-5-5`; any name `labels.check_model` accepts is allowed. What is sent where: the question and the chosen files' text go to
-Anthropic through Claude Code, as any Claude Code run does (17.1); nothing else leaves the machine, and nothing is written to the project.
+Each seat has a name, brief, runner and model, including the moderator. The engine takes a copy at start and uses
+the assigned model and brief on every turn and retry. The CLI runners use a fresh working directory and accept
+material on stdin. Claude Code runs with tools disabled. Codex uses an ephemeral session with restricted filesystem
+permissions and web search disabled. DeepSeek and OpenRouter receive chat completions with no tools. The engine
+reads their keys from `DEEPSEEK_API_KEY` and `OPENROUTER_API_KEY`, respectively. The report records the full panel.
+A legacy request with only `model` uses that Claude model for all five seats.
 
 Material: only the research question and plan (`research/overview.md`, listed first), notes (`research/notes/*.md`), reports (`research/results/*.md`) and the project's `.tex` files, listed by `workspace.overview` and
 `latex_edit.drafts`, read by `workspace._read` (no symbolic link, no path outside the project, UTF-8 text). A path of any other kind is refused
 whole, before anything is sent. At most 12 files and 120,000 characters in total: files after the twelfth are left out, the file that crosses the
 total is cut and the later ones are left out, each with a notice that names what was cut.
 
-Before anything is sent, `check_claude` finds the program and runs `claude auth status` (15 s): `not_installed`, `not_logged_in` or
-`status_unknown` (the answer could not be read). A call that returns `is_error` with an authentication message is `not_logged_in` too, is not
-retried and ends the seminar as failed.
+Before sending material, the engine checks the selected CLI logins and the presence of the selected API keys.
+Providers validate model access on the actual request. An authentication failure ends the seminar.
 
 Failures: a call has 180 s; one that fails or times out is tried once more, then that role is absent for the rest and the report says so. If
 all four are absent, or the moderator fails twice, the seminar fails and there is no report. Cancelling kills the running calls' process groups
@@ -9636,18 +9636,13 @@ A seminar takes minutes, so, like the draft of 16.5, it plays on a thread of its
 ends (`KEEP_SECONDS = 600`), then asked for as unknown (404 `seminar_unknown`); one of another project is unknown too. Every refusal is JSON
 `{error, state: "seminar_<code>", message}` with its status, `message` being the sentence for the page in the interface language.
 
-- `GET /api/seminar/materials` (read) answers `{materials, latest, model, models}`: 24.1's list; the id of this project's running seminar, else its most
-  recent kept one, else null (the page re-opens it after a reload); the default model and Claude Code's model suggestions.
-- `GET /api/seminar/ready` (probe) answers `{ready, problem, message}` (`problem`: `not_installed`, `not_logged_in`, `status_unknown` or null). It runs
-  `claude auth status`, so the 18.1 audit lists it as a probe and lets its sample start that one program (a stub that cannot run, in the test).
-- `POST /api/seminar` (needs the session; 202) takes `{question, paths, model?}` and answers `{seminar, state: "running"}`. Before anything is sent it
-  refuses: a question that is not 1 to 2000 characters after trimming (`seminar_question`), a bad model (`seminar_model`), the material (24.1's
-  refusals, as `seminar_no_material`, `_path`, `_material`), a read-only project, and Claude Code not usable (409 `seminar_not_installed`,
-  `seminar_not_logged_in` ("run claude auth login in a terminal"), `seminar_status_unknown`). Then one INFO line logs that N files go to Claude Code
-  (Anthropic).
-- `GET /api/seminar/<id>` answers `{seminar, state, question, model, turns, notices}` while `state` is `running` (`turns` fills in the order they end;
-  each is 24.1's `{round, role, label, text, cost_usd}`); once ended it adds `error` (24.1's: `not_logged_in`, `moderator_failed`, `no_participants`),
-  `cost_usd`, `report` (`{path, title}` or null) and `report_error`, and `state` is `done`, `failed` or `cancelled`.
+- `GET /api/seminar/materials` returns the available material, latest seminar, default panel, providers and model suggestions.
+- `GET /api/seminar/ready?runner=...` checks one provider. Omitting the runner checks Claude Code.
+- `POST /api/seminar` accepts a question, paths and a panel keyed by the four speaker seat IDs and `moderator`.
+  Each seat requires `label`, `definition`, `runner` and `model`. A successful start returns 202 and the seminar ID.
+- `GET /api/seminar/<id>` returns the state, question, panel, turns and notices. Each turn records its seat, role name,
+  runner and model. A finished seminar includes the report reference or an error. Billed cost is null when unavailable.
+
 - `POST /api/seminar/<id>/cancel` (needs the session; 200 `{seminar, state}`) stops the calls and marks the seminar `cancelled` at once; it stays
   (with the turns said so far, no report) until the 10 minutes are over. Cancelling an ended seminar changes nothing.
 
@@ -9662,18 +9657,10 @@ Tests: `tests/test_v19_seminar_api.py`.
 
 ### 24.3 The page (`webapp/seminar.js`, sidebar 「研讨会」)
 
-「研讨会」 is the sidebar's item after 数据与代码 and before 提议 (no ⌘ number: ⌘1 to ⌘9 are taken, and the page needs no menu command). One line stays at
-the top (17.1's disclosure): four AI roles played by Claude Code discuss the question about the chosen files and a moderator sums up; the files'
-content goes to Anthropic through Claude Code and counts toward the person's Claude usage; about 9 calls a seminar. Under it, whether Claude Code
-can be used (`GET /api/seminar/ready`, which takes a few seconds, so 「正在检查 Claude Code…」 first): if not, the server's own sentence (how to
-log in) is shown and 开始研讨 is disabled.
-
-The form: 问题 (a text box), 材料 (a checkbox for each file, grouped 研究问题与计划 / 笔记 / 报告 / 正文, the title and the path on each row,
-「已选 n，最多 12」 in the label; at 12 the others cannot be ticked), 模型 (a list of `models`, `model` first), and the primary 开始研讨 (21.8). It
-refuses in place, with no request, a question left empty or no file chosen. The first start in a browser asks, in the page (23.6; nothing is lost, so
-the confirming button is the primary, 「开始研讨」): how many files go to Anthropic through Claude Code and that this is asked once; the answer is
-kept in `localStorage` (`rce.seminar.sent`) only when it is yes. A refusal of the engine (`seminar_busy`, `seminar_not_logged_in`, ...) is shown
-beside the button in its own words.
+The sidebar opens a question field, the project material picker and five model selectors. Each seat has an editable
+role name and brief. The browser checks the selected providers and asks before sending the selected files and
+discussion to a new combination of recipients. The confirmation includes the model selected through OpenRouter.
+Switching projects resets the form. Reloading a running seminar retrieves its original panel.
 
 While it runs, the page asks `GET /api/seminar/<id>` every 2.5 s (the poll limit of 23.2) as long as the page is shown and the project is the same;
 a failed ask lengthens the wait 2.5, 5, 10, 20, then 30 s, and from the third in a row 「暂时连不上 Research OS，正在重试。」 (23.3); it stops

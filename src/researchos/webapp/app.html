@@ -852,6 +852,12 @@ body.panel-resizing, body.panel-resizing * { cursor: col-resize !important; user
 .sem-report .node-sub-inline { margin-left: 0.6rem; }
 .sem-ready { margin-bottom: 0.5rem; }
 .sem-turn { margin: 0.5rem 0 0.9rem; }
+.sem-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 0.75rem; }
+.sem-seat { min-width: 0; border: 1px solid var(--line); padding: 0.625rem; }
+.sem-seat legend { max-width: 100%; overflow-wrap: anywhere; }
+.sem-seat summary { cursor: pointer; }
+.sem-model-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 0.5rem; }
+.sem-seat .form-input, .sem-seat .form-textarea { box-sizing: border-box; min-width: 0; width: 100%; }
 .sem-role { font-size: 0.8rem; color: var(--ink-soft); margin: 0 0 0.2rem; }
 .sem-text { font-size: 0.85rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 select.form-input { width: auto; min-width: 14rem; }
