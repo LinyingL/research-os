@@ -246,7 +246,7 @@
     ui.stop.classList.add("hidden");
     ui.status = mk("div", "notice-status");
     ui.conn = mk("span", "node-sub-inline");
-    ui.ready = mk("div", "notice-status");
+    ui.ready = mk("div", "notice-status sem-ready");
     ui.runBox = mk("div", "sem-run");
     const actions = mk("div", "latex-export-line");
     actions.append(ui.start, ui.stop, ui.status, ui.conn);
