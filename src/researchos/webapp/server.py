@@ -468,6 +468,7 @@ Endpoints (all GET unless noted):
                             doubling the page. Same origin check as every
                             other route -- a foreign page cannot even fetch
                             the script through a rebound hostname.
+    GET  /seminar.js   -- the 研讨会 page's module (DESIGN.md 24.3; task V19).
     GET  /latex.js     -- the LaTeX editor's module (DESIGN.md 22.1; task
                             V17), served the same way; it loads the vendored
                             libraries only when the editor first opens.
@@ -3626,6 +3627,7 @@ _I18N_JS_PATH = Path(__file__).parent / "i18n.js"
 _WORKSPACE_JS_PATH = Path(__file__).parent / "workspace.js"
 _WORKSPACE_CSS_PATH = Path(__file__).parent / "workspace.css"
 _LATEX_JS_PATH = Path(__file__).parent / "latex.js"
+_SEMINAR_JS_PATH = Path(__file__).parent / "seminar.js"
 _VENDOR_DIR = Path(__file__).parent / "vendor"
 #: DESIGN.md 22.0.1: the vendored files `GET /vendor/<name>` serves, each with its content type; nothing else in
 #: `vendor/` (the README, the licence texts) is served. KaTeX's fonts are listed one by one, `fonts/<name>` as
@@ -4402,6 +4404,8 @@ class RceRequestHandler(BaseHTTPRequestHandler):
                 self._send_text(200, _WORKSPACE_CSS_PATH.read_text(encoding="utf-8"), "text/css; charset=utf-8")
             elif path == "/latex.js":
                 self._send_text(200, _LATEX_JS_PATH.read_text(encoding="utf-8"), "text/javascript; charset=utf-8")
+            elif path == "/seminar.js":
+                self._send_text(200, _SEMINAR_JS_PATH.read_text(encoding="utf-8"), "text/javascript; charset=utf-8")
             elif path == "/api/outputs/folders":
                 served = self._require_unblocked()
                 self._send_json(200, self._workspace_api(lambda: outputs.folders(served.root)))
@@ -5494,7 +5498,7 @@ class RceRequestHandler(BaseHTTPRequestHandler):
 # What answers with no project served (10.1): the page, the registry and the
 # engine's own state, and what changes the served project.
 _NO_PROJECT_GET = frozenset({"/", "/i18n.js", "/canvas.js", "/desk.js", "/node.js", "/team.js", "/routemap.js", "/workspace.js", "/workspace.css",
-                             "/latex.js",
+                             "/latex.js", "/seminar.js",
                              '/mobile.js', '/api/mobile/status',
                              "/api/projects",
                              "/api/engine", "/api/generation", "/api/me", "/api/me/key", "/api/settings/llm",

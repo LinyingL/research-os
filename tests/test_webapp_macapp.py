@@ -445,6 +445,7 @@ def test_shell_menus_match_the_design():
     page = (Path(macapp.__file__).parent / "app.html").read_text(encoding="utf-8")
     nav = page[page.index('<nav class="side-nav"'):page.index("</nav>")]
     labels = [label for label in re.findall(r'<span class="side-label" data-i18n>([^<]+)</span>', nav)]
+    labels.remove("研讨会")   # 24.3: the seminar has no menu command (⌘1-⌘9 are taken)
     assert labels == ["项目首页", "研究路线", "图表与论断", "正文", "变量", "文献", "数据与代码", "提议", "成员"]
 
 

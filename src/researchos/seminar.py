@@ -428,7 +428,8 @@ def report(question: str, model: str, materials: list[dict[str, Any]], outcome: 
               "## " + say("完整发言", "Full statements", lang)]
     for rnd in (1, 2):
         lines += ["", "### " + say("第" + "一二"[rnd - 1] + "轮", "Round {n}", lang, n=rnd)]
-        for t in (t for t in turns if t["round"] == rnd and not t.get("absent")):
+        spoke = [t for t in turns if t["round"] == rnd and not t.get("absent")]
+        for t in sorted(spoke, key=lambda t: list(ROLES).index(t["role"]) if t["role"] in ROLES else len(ROLES)):
             lines += ["", f"**{t['label']}**", "", t["text"]]
     absent = list(dict.fromkeys(t["label"] for t in turns if t.get("absent")))
     absent += [role_label(r, lang) for r in ROLES if not any(t["role"] == r for t in turns) and role_label(r, lang) not in absent]

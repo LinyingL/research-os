@@ -407,3 +407,15 @@ def test_report_title_is_trimmed_and_saves_as_a_document(scene: Scene) -> None:
     en_title, en_body = seminar.report("Why?", "claude-sonnet-5-5", materials, outcome, "en")
     assert en_title == "Seminar: Why?" and "not a real review" in en_body.splitlines()[2]
     assert "## Summary" in en_body and "## Full statements" in en_body and "### Round 2" in en_body
+
+
+def test_report_lists_roles_in_fixed_order_whatever_order_the_calls_finished(scene: Scene) -> None:
+    materials, outcome = finished(scene)
+    for rnd in (1, 2):
+        mixed = [t for t in outcome["turns"] if t["round"] == rnd]
+        mixed.sort(key=lambda t: ["skeptic", "methodologist", "referee", "discussant"].index(t["role"]))
+        outcome["turns"] = [t for t in outcome["turns"] if t["round"] != rnd] + mixed
+    _title, body = seminar.report("Is A true?", "claude-sonnet-5-5", materials, outcome, "zh")
+    for part in body.split("### 第二轮")[0].split("### 第一轮")[1:] + body.split("### 第二轮")[1:]:
+        at = [part.index(f"**{n}**") for n in ("讨论人", "审稿人", "方法论专家", "唱反调者")]
+        assert at == sorted(at)
