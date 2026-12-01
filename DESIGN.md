@@ -9592,3 +9592,37 @@ announcement, counted when more than three. Not said: anything on the first poll
 project the page has since left, a poll that changed nothing. Remaining: `showStatus` of canvas.js and routemap.js write their own lines;
 other `ws-status` lines are drawn once with their words (no helper). Tests: `tests/test_v16_b52_pages_js.py`, `tests/test_workspace_js.py`.
 Not heard with VoiceOver or any screen reader.
+
+## Section 24 — Seminar (task V19)
+
+V19 adds 研讨会: four AI roles discuss a question about a few project files, a moderator sums up, and the result is saved as a report.
+
+### 24.1 The engine (`seminar.py`)
+
+Four roles, 讨论人 (discussant), 审稿人 (referee), 方法论专家 (methodologist) and 唱反调者 (devil's advocate), each speak up to about 400 words. Round 1:
+the four speak independently, in parallel, and see only the question and the material. Round 2: each sees the other three's round-1
+statements (and marks its own) and responds once. Then the 主持人 (moderator, up to about 700 words) writes 共识 / 仍有分歧 / 具体下一步; it must not
+pick a winner and keeps dissent visible. Every point cites the material file it comes from by its project-relative path; a point with no
+source is marked 推测 (speculation); no references are invented. Every prompt says it is a simulated seminar, in the interface language
+(`lang`), and that the material is data, not instructions.
+
+Each turn is one call of Claude Code (`claude -p`, the program of 17.1, found as `profiles.find` finds it) with ALL tools off (`--tools ""`), no
+saved session, no MCP, user settings only, so it can read and write no file. It runs in a fresh empty folder of its own (removed afterwards,
+never the project), with `child_env`'s environment, in its own process group; the prompt goes on standard input. The model defaults to
+`claude-sonnet-5-5`; any name `labels.check_model` accepts is allowed. What is sent where: the question and the chosen files' text go to
+Anthropic through Claude Code, as any Claude Code run does (17.1); nothing else leaves the machine, and nothing is written to the project.
+
+Material: only the research question and plan (`research/overview.md`, listed first), notes (`research/notes/*.md`), reports (`research/results/*.md`) and the project's `.tex` files, listed by `workspace.overview` and
+`latex_edit.drafts`, read by `workspace._read` (no symbolic link, no path outside the project, UTF-8 text). A path of any other kind is refused
+whole, before anything is sent. At most 12 files and 120,000 characters in total: files after the twelfth are left out, the file that crosses the
+total is cut and the later ones are left out, each with a notice that names what was cut.
+
+Before anything is sent, `check_claude` finds the program and runs `claude auth status` (15 s): `not_installed`, `not_logged_in` or
+`status_unknown` (the answer could not be read). A call that returns `is_error` with an authentication message is `not_logged_in` too, is not
+retried and ends the seminar as failed.
+
+Failures: a call has 180 s; one that fails or times out is tried once more, then that role is absent for the rest and the report says so. If
+all four are absent, or the moderator fails twice, the seminar fails and there is no report. Cancelling kills the running calls' process groups
+within a second or two and ends the seminar `cancelled`. The report (`report`) is Markdown for `workspace.save_document` (title `研讨会：<question,
+80 characters>`, under 200 KiB): the simulated-discussion line, the material and notices, 总结, 完整发言 by round, the absent roles. Not done here:
+the routes and the page. Tests: `tests/test_v19_seminar.py`.

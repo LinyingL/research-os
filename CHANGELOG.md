@@ -165,6 +165,10 @@
   easier to pick out (task V18, DESIGN 21.8).
 - Text sizes across the page now come from one short scale; no size moved
   by more than a third of a pixel (task V18, DESIGN 21.8).
+- Add the engine of a Seminar (研讨会, task V19, DESIGN 24.1): four AI roles
+  discuss a question about chosen notes, reports and .tex files through the
+  installed Claude Code with all its tools off, and a moderator sums up. No
+  page or route uses it yet.
 
 ## 1.0.0 — 2026-10-31
 
